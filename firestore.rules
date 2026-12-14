@@ -1,0 +1,729 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+  match /organizations/{orgId}/financialAccounts/{accountId} {
+    allow read: if isOwnerOrAdmin(orgId);
+    allow write: if false;
+  }
+
+  match /organizations/{orgId}/financialTransactions/{transactionId} {
+    allow read: if isOwnerOrAdmin(orgId);
+    allow write: if false;
+  }
+
+  match /organizations/{orgId}/transactionCategories/{categoryId} {
+    allow read: if isOwnerOrAdmin(orgId);
+    allow write: if false;
+  }
+
+  match /organizations/{orgId}/financeAuditLogs/{auditId} {
+    allow read, write: if false;
+  }
+
+    // ==========================================
+    // 1. AUTHENTICATION
+    // ==========================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isSelf(uid) {
+      return isVerified()
+        && request.auth.uid == uid;
+    }
+
+    // ==========================================
+    // 2. DOCUMENT PATHS
+    // ==========================================
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function organizationPath(orgId) {
+      return /databases/$(database)/documents/organizations/$(orgId);
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+
+    function membershipReferencePath(uid, orgId) {
+      return /databases/$(database)/documents/users/$(uid)/memberships/$(orgId);
+    }
+
+    // ==========================================
+    // 3. COMMON VALIDATORS
+    // ==========================================
+
+    function validString(value, minLength, maxLength) {
+      return value is string
+        && value.size() >= minLength
+        && value.size() <= maxLength;
+    }
+
+    function optionalString(value, maxLength) {
+      return value == null
+        || validString(value, 1, maxLength);
+    }
+
+    function validId(value) {
+      return validString(value, 1, 128)
+        && value.matches('^[^/]+$')
+        && value != '.'
+        && value != '..';
+    }
+
+    function validCurrency(value) {
+      return value is string
+        && value.matches('^[A-Z]{3}$');
+    }
+
+    function validCountry(value) {
+      return value is string
+        && value.matches('^[A-Z]{2}$');
+    }
+
+    function validRole(role) {
+      return role in [
+        'owner',
+        'admin',
+        'manager',
+        'employee'
+      ];
+    }
+
+    function validBusinessType(value) {
+      return value in [
+        'retail',
+        'wholesale',
+        'manufacturing',
+        'services',
+        'restaurant',
+        'ecommerce',
+        'distribution',
+        'construction',
+        'healthcare',
+        'education',
+        'professional',
+        'other'
+      ];
+    }
+
+    function validGstin(value) {
+      return value == null
+        || (
+          value is string
+          && value.matches(
+            '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'
+          )
+        );
+    }
+
+    // ==========================================
+    // 4. ORGANIZATION AUTHORIZATION
+    // ==========================================
+
+    function organizationExists(orgId) {
+      return exists(organizationPath(orgId));
+    }
+
+    function organizationData(orgId) {
+      return get(organizationPath(orgId)).data;
+    }
+
+    function currentMember(orgId) {
+      return get(
+        memberPath(orgId, request.auth.uid)
+      ).data;
+    }
+
+    function hasActiveMembership(orgId) {
+      return isVerified()
+        && organizationExists(orgId)
+        && organizationData(orgId).status == 'active'
+        && exists(
+          memberPath(orgId, request.auth.uid)
+        )
+        && currentMember(orgId).userId
+          == request.auth.uid
+        && currentMember(orgId).organizationId
+          == orgId
+        && currentMember(orgId).status == 'active'
+        && validRole(currentMember(orgId).role)
+        && (
+          (currentMember(orgId).role == 'owner')
+          ==
+          (
+            organizationData(orgId).ownerId
+              == request.auth.uid
+          )
+        );
+    }
+
+    function hasRole(orgId, roles) {
+      return hasActiveMembership(orgId)
+        && currentMember(orgId).role in roles;
+    }
+
+    function isOwner(orgId) {
+      return hasRole(orgId, ['owner']);
+    }
+
+    function isOwnerOrAdmin(orgId) {
+      return hasRole(orgId, ['owner', 'admin']);
+    }
+
+    // ==========================================
+    // 5. POST-TRANSACTION AUTHORIZATION
+    // ==========================================
+
+    function validMembershipAfter(orgId, uid) {
+      let organization =
+        getAfter(organizationPath(orgId)).data;
+
+      let member =
+        getAfter(memberPath(orgId, uid)).data;
+
+      return organization.status == 'active'
+        && member.userId == uid
+        && member.organizationId == orgId
+        && member.status == 'active'
+        && validRole(member.role)
+        && (
+          (member.role == 'owner')
+          ==
+          (organization.ownerId == uid)
+        );
+    }
+
+    function validDefaultOrganization(uid, orgId) {
+      return orgId == null
+        || (
+          validId(orgId)
+          && validMembershipAfter(orgId, uid)
+        );
+    }
+
+    // ==========================================
+    // 6. USER PROFILE VALIDATION
+    // ==========================================
+
+    function validUserProfile(data, uid) {
+      let fields = [
+        'uid',
+        'displayName',
+        'email',
+        'photoUrl',
+        'phoneNumber',
+        'defaultOrganizationId',
+        'locale',
+        'currency',
+        'createdAt',
+        'updatedAt',
+        'schemaVersion'
+      ];
+
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields)
+        && data.uid == uid
+        && validString(data.displayName, 1, 100)
+        && optionalString(data.email, 320)
+        && optionalString(data.photoUrl, 2048)
+        && optionalString(data.phoneNumber, 30)
+        && (
+          data.defaultOrganizationId == null
+          || validId(data.defaultOrganizationId)
+        )
+        && validString(data.locale, 2, 20)
+        && validCurrency(data.currency)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion == 1;
+    }
+
+    // ==========================================
+    // 7. USER PROFILES
+    // ==========================================
+
+    match /users/{uid} {
+
+      allow get: if isSelf(uid);
+
+      allow list: if false;
+
+      allow create: if isSelf(uid)
+        && validUserProfile(
+          request.resource.data,
+          uid
+        )
+        && request.resource.data.email
+          == request.auth.token.email
+        && request.resource.data.defaultOrganizationId
+          == null
+        && request.resource.data.createdAt
+          == request.time
+        && request.resource.data.updatedAt
+          == request.time;
+
+      allow update: if isSelf(uid)
+        && validUserProfile(
+          request.resource.data,
+          uid
+        )
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'displayName',
+            'email',
+            'photoUrl',
+            'phoneNumber',
+            'defaultOrganizationId',
+            'locale',
+            'currency',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt
+          == request.time
+        && (
+          request.resource.data.email
+            == resource.data.email
+          || request.resource.data.email
+            == request.auth.token.email
+        )
+        && (
+          request.resource.data.defaultOrganizationId
+            == resource.data.defaultOrganizationId
+          || validDefaultOrganization(
+            uid,
+            request.resource.data.defaultOrganizationId
+          )
+        );
+
+      allow delete: if false;
+
+      // ========================================
+      // USER MEMBERSHIP DISCOVERY REFERENCES
+      // ========================================
+
+      match /memberships/{orgId} {
+
+        allow get, list: if isSelf(uid);
+
+        allow create: if isSelf(uid)
+          && validId(orgId)
+          && request.resource.data.keys().hasAll([
+            'organizationId',
+            'userId',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'organizationId',
+            'userId',
+            'createdAt'
+          ])
+          && request.resource.data.organizationId
+            == orgId
+          && request.resource.data.userId == uid
+          && request.resource.data.createdAt
+            == request.time
+          && !organizationExists(orgId)
+          && validMembershipAfter(orgId, uid)
+          && getAfter(
+            organizationPath(orgId)
+          ).data.ownerId == uid;
+
+        allow update, delete: if false;
+      }
+
+      // Future user subcollections remain locked.
+
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // ==========================================
+    // 8. ORGANIZATION DOCUMENT VALIDATION
+    // ==========================================
+
+    function validOrganization(data) {
+      let fields = [
+        'ownerId',
+        'name',
+        'legalName',
+        'businessType',
+        'email',
+        'phone',
+        'address',
+        'gstin',
+        'currency',
+        'country',
+        'timezone',
+        'status',
+        'schemaVersion',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields)
+        && validId(data.ownerId)
+        && validString(data.name, 2, 100)
+        && optionalString(data.legalName, 200)
+        && validBusinessType(data.businessType)
+        && optionalString(data.email, 320)
+        && optionalString(data.phone, 30)
+        && optionalString(data.address, 1000)
+        && validGstin(data.gstin)
+        && validCurrency(data.currency)
+        && validCountry(data.country)
+        && validString(data.timezone, 1, 100)
+        && data.status in [
+          'active',
+          'suspended',
+          'archived'
+        ]
+        && data.schemaVersion == 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==========================================
+    // 9. OWNER MEMBERSHIP VALIDATION
+    // ==========================================
+
+    function validInitialOwner(data, orgId, uid) {
+      let fields = [
+        'userId',
+        'organizationId',
+        'role',
+        'status',
+        'invitedBy',
+        'joinedAt',
+        'updatedAt',
+        'schemaVersion'
+      ];
+
+      return data.keys().hasAll(fields)
+        && data.keys().hasOnly(fields)
+        && data.userId == uid
+        && data.organizationId == orgId
+        && data.role == 'owner'
+        && data.status == 'active'
+        && data.invitedBy == null
+        && data.joinedAt == request.time
+        && data.updatedAt == request.time
+        && data.schemaVersion == 1;
+    }
+
+    // ==========================================
+    // 10. ATOMIC WORKSPACE CREATION
+    // ==========================================
+
+    function validWorkspaceCreation(orgId) {
+      let uid = request.auth.uid;
+
+      let member = getAfter(
+        memberPath(orgId, uid)
+      ).data;
+
+      let reference = getAfter(
+        membershipReferencePath(uid, orgId)
+      ).data;
+
+      let profile = get(userPath(uid)).data;
+
+      let profileAfter =
+        getAfter(userPath(uid)).data;
+
+      return exists(userPath(uid))
+        && !exists(memberPath(orgId, uid))
+        && !exists(
+          membershipReferencePath(uid, orgId)
+        )
+        && validInitialOwner(member, orgId, uid)
+        && reference.userId == uid
+        && reference.organizationId == orgId
+        && reference.createdAt == request.time
+        && (
+          (
+            profile.defaultOrganizationId == null
+            && profileAfter.defaultOrganizationId
+              == orgId
+          )
+          ||
+          (
+            profile.defaultOrganizationId != null
+            && profileAfter.defaultOrganizationId
+              == profile.defaultOrganizationId
+          )
+        );
+    }
+
+    // ==========================================
+    // 11. ORGANIZATIONS
+    // ==========================================
+
+    match /organizations/{orgId} {
+
+      allow get: if hasActiveMembership(orgId);
+
+      allow list: if false;
+
+      allow create: if isVerified()
+        && validId(orgId)
+        && validOrganization(
+          request.resource.data
+        )
+        && request.resource.data.ownerId
+          == request.auth.uid
+        && request.resource.data.status
+          == 'active'
+        && request.resource.data.createdAt
+          == request.time
+        && request.resource.data.updatedAt
+          == request.time
+        && validWorkspaceCreation(orgId);
+
+      allow update: if isOwnerOrAdmin(orgId)
+        && validOrganization(
+          request.resource.data
+        )
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'name',
+            'legalName',
+            'businessType',
+            'email',
+            'phone',
+            'address',
+            'gstin',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt
+          == request.time;
+
+      allow delete: if false;
+
+      // ========================================
+      // 12. AUTHORITATIVE MEMBERSHIPS
+      // ========================================
+
+      match /members/{uid} {
+
+        allow get: if isSelf(uid)
+          || isOwnerOrAdmin(orgId);
+
+        allow list: if isOwnerOrAdmin(orgId);
+
+        allow create: if isSelf(uid)
+          && validId(orgId)
+          && !organizationExists(orgId)
+          && validInitialOwner(
+            request.resource.data,
+            orgId,
+            uid
+          )
+          && getAfter(
+            organizationPath(orgId)
+          ).data.ownerId == uid
+          && getAfter(
+            organizationPath(orgId)
+          ).data.status == 'active';
+
+        // Team management will require a dedicated
+        // validated workflow in a later step.
+
+        allow update, delete: if false;
+      }
+
+      // ========================================
+      // 13. FINANCE AND ACCOUNTING
+      // ========================================
+
+      match /accounts/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /transactions/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /expenses/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /budgets/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /journal_entries/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /chart_of_accounts/{documentId} {
+        allow read, write: if false;
+      }
+
+      // ========================================
+      // 14. INVENTORY
+      // ========================================
+
+      match /productCatalogue/{productId} {
+        allow get, list: if hasActiveMembership(orgId);
+        allow write: if false;
+      }
+
+      match /products/{documentId} {
+        allow get, list: if isOwnerOrAdmin(orgId);
+        allow write: if false;
+      }
+
+      match /categories/{documentId} {
+        allow get, list: if hasActiveMembership(orgId);
+        allow write: if false;
+      }
+
+      match /warehouses/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /stock_movements/{documentId} {
+        allow get, list: if hasRole(orgId, ['owner', 'admin', 'manager']);
+        allow write: if false;
+      }
+
+      // ========================================
+      // 15. SALES AND PURCHASES
+      // ========================================
+
+      match /saleReturns/{documentId} {
+        allow get, list: if isOwnerOrAdmin(orgId);
+        allow write: if false;
+      }
+
+      match /sales/{documentId} {
+        allow get, list: if hasRole(orgId, ['owner', 'admin', 'manager']);
+        allow write: if false;
+      }
+
+      match /purchaseCatalogue/{documentId} {
+        allow get, list: if hasRole(orgId, ['owner', 'admin', 'manager']);
+        allow write: if false;
+      }
+      match /purchases/{documentId} {
+        allow get, list: if isOwnerOrAdmin(orgId);
+        allow write: if false;
+      }
+
+      match /invoices/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /payments/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /refunds/{documentId} {
+        allow read, write: if false;
+      }
+
+      // ========================================
+      // 16. CUSTOMER AND EMPLOYEE DATA
+      // ========================================
+
+      match /customers/{documentId} {
+        allow get, list: if hasActiveMembership(orgId);
+        allow create, update, delete: if false;
+      }
+
+      match /customerAuditLogs/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /customerWriteLimits/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /suppliers/{documentId} {
+        allow get, list: if hasRole(orgId, ['owner', 'admin', 'manager']);
+        allow create, update, delete: if false;
+      }
+
+      match /supplierAuditLogs/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /supplierWriteLimits/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /employees/{documentId} {
+        allow read, write: if false;
+      }
+
+      match /payroll/{documentId} {
+        allow read, write: if false;
+      }
+
+      // ========================================
+      // 17. AUDIT LOGS
+      // ========================================
+
+      match /audit_logs/{logId} {
+        allow get, list: if isOwnerOrAdmin(orgId);
+
+        // Trusted backend writes only.
+
+        allow create, update, delete: if false;
+      }
+
+      // ========================================
+      // 18. UNKNOWN ORGANIZATION COLLECTIONS
+      // ========================================
+
+      match /{document=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // ==========================================
+    // 19. INVITATIONS
+    // ==========================================
+
+    match /invitations/{invitationId} {
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // 20. SUBSCRIPTIONS
+    // ==========================================
+
+    match /subscriptions/{orgId} {
+      allow get: if isOwnerOrAdmin(orgId);
+
+      allow list: if false;
+
+      // Trusted billing backend only.
+
+      allow create, update, delete: if false;
+    }
+
+    // ==========================================
+    // 21. GLOBAL DENY BY DEFAULT
+    // ==========================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

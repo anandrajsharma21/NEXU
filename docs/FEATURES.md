@@ -1,0 +1,16 @@
+# Features
+
+| Area | Available in this development release |
+| --- | --- |
+| Authentication and profile | Email sign-in, verification, recovery and personal profile export |
+| Workspace | Switching, invitations, role management, membership and owner transfer |
+| Directory and inventory | Customers, suppliers, products, categories, warehouse stock, transfers and movement history |
+| Sales and purchasing | Sales, returns, collections, orders, receipts, payments and supplier refunds |
+| Invoices and credit notes | Drafts, issuance, PDF export and credit notes for eligible returns |
+| Finance and accounting | Accounts, transactions, expenses, budgets, manual journals, reversals and a trial balance |
+| Reports | Monthly activity, CSV export, current outstanding balances and manual cash-flow statement |
+| Workforce | Employee profiles, attendance and a role-restricted monthly payroll register |
+| Dashboard and settings | Workspace dashboard, profile settings, and light, dark and system appearance |
+| Subscriptions | Read-only plans and feature grants. Live billing remains disabled. |
+
+[Known issues](KNOWN_ISSUES.md) describe workflow limits. The [roadmap](ROADMAP.md) covers planned work.

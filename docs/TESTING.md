@@ -1,0 +1,20 @@
+# Testing
+
+Run `flutter pub get`, `flutter analyze` and `flutter test` from the repository root. Widget tests include narrow and wide layouts, light and dark themes, and increased text scaling.
+
+```sh
+npm --prefix functions ci
+npm --prefix functions run lint
+npm --prefix functions run build
+npm --prefix firestore-tests ci
+```
+
+With JDK 21 and the Firebase CLI installed, run the suites from the repository root:
+
+```sh
+firebase emulators:exec --project demo-nexu --only auth,firestore,functions "npm --prefix firestore-tests test && node --test --test-concurrency=1 functions/test/*.test.cjs"
+```
+
+Keep the demo project flag present and use synthetic fixtures. Emulator-backed tests expect Auth, Firestore and Functions on the configured loopback ports. Smoke test with an emulator account and a demo workspace. Check navigation, role-specific controls, transaction recovery and document export.
+
+If the CLI times out discovering Functions during startup, set `FUNCTIONS_DISCOVERY_TIMEOUT=90` for the emulator command and rerun it. The CI workflow uses this discovery timeout.

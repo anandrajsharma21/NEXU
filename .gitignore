@@ -1,0 +1,101 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# Firebase security testing
+/firestore-tests/node_modules/
+/firestore-tests/coverage/
+
+# Firebase emulator logs
+firebase-debug.log
+firebase-debug.*.log
+firestore-debug.log
+ui-debug.log
+
+# Local emulator files
+/.firebase/
+
+
+
+# NEXU security and local development
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+**/key.properties
+**/local.properties
+**/*service-account*.json
+**/*serviceAccount*.json
+**/*firebase-adminsdk*.json
+**/node_modules/
+**/.runtimeconfig.json
+
+# Local backups and diagnostics
+/backups/
+/NEXU_DEBUG.txt
+/NEXU_ROUTING.txt
+# Local data, analysis and platform development files
+/.vscode/
+/.android/
+/firestore-export/
+/emulator-data/
+/private/
+/out/
+**/.env.local
+**/.gcloud/
+**/*service_account*.json
+**/*credentials.local.json
+**/*.sqlite
+**/*.sqlite3
+**/*.dump

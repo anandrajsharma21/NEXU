@@ -1,0 +1,68 @@
+name: Verify NEXU
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      GCLOUD_PROJECT: demo-nexu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Flutter 3.47.9
+        run: |
+          git clone --depth 1 --branch 3.47.9 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = c197ca5199e9ee5661e865596c9c07294dfab51c
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Analyze and test Flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Lint and build Functions
+        run: |
+          npm --prefix functions ci
+          npm --prefix firestore-tests ci
+          npm --prefix functions run lint
+          npm --prefix functions run build
+      - name: Verify backend and security rules on demo Firebase
+        env:
+          FUNCTIONS_DISCOVERY_TIMEOUT: '90'
+        run: |
+          npx --yes firebase-tools@15.38.1 emulators:exec \
+            --project demo-nexu --only auth,firestore,functions \
+            "npm --prefix firestore-tests test && node --test --test-concurrency=1 functions/test/*.test.cjs"
+      - name: Audit Node packages
+        run: |
+          npm --prefix functions audit --omit=dev --audit-level=moderate
+          npm --prefix functions audit --audit-level=high
+          npm --prefix firestore-tests audit --audit-level=high
+      - name: Scan tracked source for secrets
+        run: |
+          archive=gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive" \
+            --output "$RUNNER_TEMP/$archive"
+          cd "$RUNNER_TEMP"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
+          tar -xzf "$archive" gitleaks
+          mkdir scanned-source
+          git -C "$GITHUB_WORKSPACE" archive HEAD | tar -x -C scanned-source
+          ./gitleaks dir scanned-source --redact=100 --no-banner
