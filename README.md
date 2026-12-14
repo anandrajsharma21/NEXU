@@ -1,361 +1,102 @@
-# NEXU
+# NEXU ERP
 
-### One Platform. Connected Business. Smarter Management.
+[![Verify NEXU](https://github.com/anandrajsharma21/NEXU/actions/workflows/verify.yml/badge.svg?branch=main&event=push)](https://github.com/anandrajsharma21/NEXU/actions/workflows/verify.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-2563eb)](LICENSE)
+[![Flutter](https://img.shields.io/badge/Flutter-3.47.9-02569B)](https://flutter.dev/)
+[![Dart](https://img.shields.io/badge/Dart-3.13.7-0175C2)](https://dart.dev/)
+[![Firebase](https://img.shields.io/badge/Firebase-Emulator%20Suite-FF9100)](https://firebase.google.com/docs/emulator-suite)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Functions-3178C6)](https://www.typescriptlang.org/)
 
-NEXU is an open-source Enterprise Resource Planning (ERP) and business management platform designed to bring essential business operations together in a unified, modern and scalable application.
+NEXU is an open-source, cross-platform enterprise resource planning (ERP) and business management platform built with Flutter and Firebase. Its goal is to give retailers, entrepreneurs, and growing organizations one workspace for day-to-day operations and financial records, with consistent workflows across mobile and desktop.
 
-Built with Flutter and Firebase, NEXU aims to simplify business management for entrepreneurs, startups, retailers, small and medium-sized enterprises, and growing organizations.
+**Status:** Active development. The public release is intended for local evaluation and contributions using synthetic data. Current financial workflows use INR. See [known limitations](docs/KNOWN_ISSUES.md) and the [roadmap](docs/ROADMAP.md) for unfinished work.
 
-## Overview
-
-Managing a business often requires multiple disconnected applications for inventory, sales, purchases, finance, accounting and workforce management.
+## Implemented features
 
-NEXU aims to solve this challenge by providing an integrated digital workspace where businesses can manage their operations, monitor financial performance and maintain organized records through a consistent cross-platform experience.
+| Area | Available in the public release |
+| --- | --- |
+| Accounts and workspaces | Email sign-in, verification and recovery, personal profile export, workspace switching, invitations, roles, membership management, and ownership transfer |
+| Customer and supplier directories | Contact records, customer receivables, supplier payables, and outstanding refund balances |
+| Inventory | Products and categories, searchable stock records, warehouse stock and transfers, movement history, and estimated stock cost |
+| Sales | Paid and credit sales, checkout recovery, customer collections, eligible returns and refunds, and filtered sales history |
+| Purchases | Purchase orders, receiving, supplier payments, purchase returns and refunds, and purchase history |
+| Documents | Invoice drafts, numbering and issuance, invoice PDF export, and credit notes on eligible paid returns |
+| Finance and accounting | Accounts, income, expenses, transfers, transaction categories, balanced manual journals and reversals, and a trial balance |
+| Budgets and reporting | Monthly and category expense budgets, monthly activity CSV, current outstanding balances, manual-ledger profit and loss, balance sheet, and classified cash flow |
+| Workforce | Employee profiles, attendance, and a role-restricted monthly payroll register |
+| Dashboard and settings | Workspace dashboard, business profile, adaptive navigation, and light, dark, and system appearance |
+| Subscription entitlements | Read-only plan and feature grant information |
 
-## Key Features
+The [feature guide](docs/FEATURES.md) describes workflow boundaries. Work under development includes GST documents and reporting, cross-module general-ledger and invoice reconciliation, payroll disbursement, full workspace backup and restore, and account deletion and workspace archival. Live billing is disabled. Tax compliance outside the current development scope and multi-currency workflows remain unverified.
 
-### Business and Workspace Management
-
-- Multiple business workspaces
-- Organization management
-- Team collaboration
-- Role-based access control
-- Workspace invitations
-- Member and ownership management
+## Platforms
 
-### Customer and Supplier Management
-
-- Customer and supplier directories
-- Business contact management
-- Outstanding balance tracking
-- Customer receivables
-- Supplier payables
-- Transaction management
-
-### Inventory and Stock Management
-
-- Product and category management
-- Stock tracking
-- Warehouse management
-- Stock transfers
-- Inventory valuation
-- Stock movement history
-- Searchable inventory records
-
-### Sales Management
-
-- Sales recording
-- Customer transactions
-- Paid and credit sales
-- Sales returns and refunds
-- Payment collection
-- Sales history and filtering
-- Inventory and finance integration
-
-### Purchase Management
+| Platform | Verification | Development command |
+| --- | --- | --- |
+| Android | Debug and unsigned release builds compiled, including the App Bundle | `flutter run -d <android-device-id>` |
+| Windows | Debug build compiled | `flutter run -d windows` |
+| Web | Web build compiled | `flutter run -d chrome` |
+| iOS, macOS, Linux | Runner source is included. Builds and plugin compatibility remain unverified. | See [platform setup](docs/SETUP.md) |
 
-- Purchase orders
-- Supplier management
-- Stock receiving
-- Purchase returns
-- Supplier payments and refunds
-- Purchase transaction history
-
-### Invoicing
+Signed-in coverage varies by platform. Build verification confirms compilation. See [known limitations](docs/KNOWN_ISSUES.md) for device testing status. The repository currently has no cleared demo screenshots.
 
-- Invoice creation and management
-- Invoice numbering
-- PDF invoice generation
-- Invoice drafts and issuance
-- Credit notes
-- Invoice-linked returns
+## Architecture and stack
 
-### Finance and Accounting
-
-- Financial account management
-- Income and expense tracking
-- Account transfers
-- Custom transaction categories
-- Double-entry journal entries
-- General ledger functionality
-- Trial balance
-- Profit and loss reporting
-- Balance sheet reporting
-- Classified cash flow reporting
+Flutter and Dart provide the application. Riverpod and GoRouter handle state and routes. Firebase Authentication handles identity, Cloud Firestore stores workspace records, and TypeScript Cloud Functions enforce role checks and business rules. Financial and inventory operations use server-side transactions where supported. The Windows client uses the authenticated Firebase callable protocol.
 
-### Budget and Expense Management
+| Path | Contents |
+| --- | --- |
+| [lib/](lib/) | Flutter app, feature modules, and shared UI and services |
+| [functions/](functions/) | TypeScript backend and backend tests |
+| [firestore.rules](firestore.rules) and [firestore.indexes.json](firestore.indexes.json) | Database permissions and indexes |
+| [test/](test/) and [firestore-tests/](firestore-tests/) | Flutter and Firestore rules tests |
+| [android/](android/), [windows/](windows/), [web/](web/), [ios/](ios/), [macos/](macos/), [linux/](linux/) | Platform runners |
+| [assets/](assets/), [licenses/](licenses/), and [docs/](docs/) | Assets, notices, and guides |
 
-- Monthly expense budgets
-- Category-based budgets
-- Budget utilization tracking
-- Expense monitoring
-- Financial summaries
+## Run locally
 
-### Workforce Management
+Install Git, Flutter **3.47.9** with Dart **3.13.7**, Node.js **24** with npm, JDK **21**, and the Firebase CLI. Run `flutter doctor -v` and resolve toolchain issues for your target.
 
-- Employee profiles
-- Attendance management
-- Payroll records
-- Workforce organization
-- Role-based access to sensitive information
+- **Android Studio**. Open the cloned repository, install the Flutter and Dart plugins and the Android SDK, and accept Android SDK licenses. Start a virtual device and select it from `flutter devices`.
+- **Windows**. Install Visual Studio with the Desktop development with C++ workload.
+- **Web**. Install Chrome for Flutter’s Chrome development target.
 
-### Reports and Analytics
+```sh
+git clone https://github.com/anandrajsharma21/NEXU.git
+cd NEXU
+flutter pub get --enforce-lockfile
+npm --prefix functions ci
+npm --prefix functions run build
+firebase emulators:start --project demo-nexu --only auth,firestore,functions
+```
 
-- Financial reports
-- Outstanding balance reports
-- Budget reports
-- Accounting statements
-- Date-based financial analysis
-- CSV data export
+Keep the emulators running and launch your target in a second terminal using the platform table. Local Windows and web use `127.0.0.1`. Android virtual devices use `10.0.2.2`. See [platform setup](docs/SETUP.md) and [Firebase setup](docs/FIREBASE_SETUP.md) for emulator ports, device routing, and email verification.
 
-### User Experience
+To use a Firebase project you own, follow the [hosted Firebase setup](docs/FIREBASE_SETUP.md#use-your-own-firebase-project). Generate your own platform configuration with FlutterFire CLI before explicitly disabling emulator mode. Keep hosted credentials and business records outside public contributions.
 
-- Modern and responsive interface
-- Light and dark themes
-- Adaptive mobile and desktop layouts
-- Centralized business dashboard
-- Customizable appearance
-- Consistent navigation across modules
+## Build and test
 
-## Technology Stack
+```sh
+flutter analyze
+flutter test
+npm --prefix functions run lint
+npm --prefix functions run build
+flutter build apk --debug
+flutter build windows --debug
+flutter build web
+```
 
-| Technology | Purpose |
-|---|---|
-| Flutter | Cross-platform application development |
-| Dart | Application programming language |
-| Firebase Authentication | Identity and authentication |
-| Cloud Firestore | Cloud database |
-| Cloud Functions | Backend services and business logic |
-| TypeScript | Backend development |
-| Java | Android native integration |
-| Firebase Emulator Suite | Local development and testing |
-| GitHub Actions | Continuous integration and verification |
+Choose builds supported by your host. The [testing guide](docs/TESTING.md) includes the emulator integration and Firestore rules commands. Use `flutter run` for an emulator-connected demo. Release-mode builds require developer-owned Firebase configuration to run.
 
-## Platform Support
+## Security, contributions, and project links
 
-NEXU is developed using a cross-platform architecture.
+Firebase Authentication, Firestore rules, and callable role checks enforce workspace boundaries. Develop with the `demo-nexu` emulators and synthetic records. Follow the [security policy](SECURITY.md) to report a vulnerability privately.
 
-| Platform | Status |
-|---|---|
-| Android | Development builds verified |
-| Windows | Development builds verified |
-| Web | Development builds verified |
-| iOS | Planned verification |
-| macOS | Planned verification |
-| Linux | Planned verification |
+- [Setup](docs/SETUP.md), [Firebase configuration](docs/FIREBASE_SETUP.md), and [testing](docs/TESTING.md)
+- [Architecture](docs/ARCHITECTURE.md), [database schema](docs/DATABASE_SCHEMA.md), and [API contracts](docs/API_CONTRACTS.md)
+- [Features](docs/FEATURES.md), [roadmap](docs/ROADMAP.md), [known limitations](docs/KNOWN_ISSUES.md), and [changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md), [public release process](docs/RELEASE_PROCESS.md), [issues](https://github.com/anandrajsharma21/NEXU/issues), and [pull requests](https://github.com/anandrajsharma21/NEXU/pulls)
 
-Platform availability and functionality may vary during development.
+Maintainer [anandrajsharma21](https://github.com/anandrajsharma21) · [GitHub repository](https://github.com/anandrajsharma21/NEXU)
 
-## Architecture
-
-NEXU follows a modular, feature-oriented architecture that separates presentation, domain logic, data access and backend services.
-
-The application is designed around:
-
-- Modular feature development
-- Organization-scoped data management
-- Reusable interface components
-- Server-side business validation
-- Secure authentication and authorization
-- Transaction integrity
-- Maintainable and testable application logic
-
-## Security
-
-Security is an important part of the NEXU development process.
-
-The platform incorporates:
-
-- Firebase Authentication
-- Email verification
-- Role-based authorization
-- Workspace-level data isolation
-- Firestore security rules
-- Server-side validation
-- Atomic financial and inventory operations
-- Duplicate transaction prevention
-- Transaction recovery mechanisms
-- Restricted access to sensitive business information
-
-The public repository uses a demonstration Firebase configuration for local development. Production credentials and private business records are not intended to be distributed with the source code.
-
-NEXU remains under active development and should undergo an independent security review before production use.
-
-## Getting Started
-
-### Prerequisites
-
-Ensure the following tools are installed:
-
-- Flutter SDK
-- Dart SDK
-- Git
-- Node.js and npm
-- Firebase CLI
-- Java Development Kit
-- Android Studio or another compatible development environment
-
-Additional platform-specific tools may be required.
-
-### Clone the Repository
-
-    git clone https://github.com/anandrajsharma21/NEXU.git
-    cd NEXU
-
-### Install Flutter Dependencies
-
-    flutter pub get
-
-### Install Backend Dependencies
-
-    npm --prefix functions ci
-
-### Build Cloud Functions
-
-    npm --prefix functions run build
-
-### Start Firebase Emulators
-
-    firebase emulators:start --project demo-nexu --only auth,firestore,functions
-
-### Run the Application
-
-Open another terminal and execute:
-
-    flutter run --dart-define=NEXU_FIREBASE_EMULATOR=true
-
-To run on Windows:
-
-    flutter run -d windows --dart-define=NEXU_FIREBASE_EMULATOR=true
-
-To run on Chrome:
-
-    flutter run -d chrome --dart-define=NEXU_FIREBASE_EMULATOR=true
-
-For hosted Firebase usage, configure your own Firebase project and generate the appropriate platform configuration using FlutterFire CLI.
-
-## Project Structure
-
-| Directory | Description |
-|---|---|
-| lib/ | Flutter application source code |
-| functions/ | Backend services and business logic |
-| assets/ | Application resources |
-| test/ | Flutter unit and widget tests |
-| firestore-tests/ | Firestore security tests |
-| android/ | Android platform configuration |
-| windows/ | Windows platform configuration |
-| web/ | Web platform configuration |
-| ios/ | iOS platform configuration |
-| macos/ | macOS platform configuration |
-| linux/ | Linux platform configuration |
-| docs/ | Project documentation |
-| licenses/ | Third-party license information |
-
-## Testing
-
-NEXU includes automated tests covering application functionality, business logic, responsive layouts, backend operations and database security.
-
-Run Flutter analysis:
-
-    flutter analyze
-
-Run Flutter tests:
-
-    flutter test
-
-Run backend linting:
-
-    npm --prefix functions run lint
-
-Build the backend:
-
-    npm --prefix functions run build
-
-For additional testing instructions, refer to the project documentation.
-
-## Development Status
-
-NEXU is currently under active development.
-
-The project includes functional implementations of several core ERP modules. Additional features, integrations, security improvements and platform verification are being developed.
-
-Some functionality remains experimental or incomplete.
-
-NEXU should not currently be considered a fully certified accounting, taxation, payroll or production-ready ERP solution.
-
-## Project Vision
-
-The long-term vision of NEXU is to create an accessible, flexible and comprehensive business management ecosystem that helps organizations operate more efficiently.
-
-Future development focuses on:
-
-- Comprehensive accounting integration
-- Advanced financial reporting
-- Regional taxation support
-- Expanded inventory management
-- Advanced workforce management
-- Improved data backup and recovery
-- Enhanced customization
-- Internationalization and localization
-- Multi-currency capabilities
-- Performance and scalability improvements
-- Expanded cross-platform support
-
-## Documentation
-
-Additional project documentation is available in the [docs](docs/) directory.
-
-- [Architecture](docs/ARCHITECTURE.md)
-- [Setup Guide](docs/SETUP.md)
-- [Firebase Configuration](docs/FIREBASE_SETUP.md)
-- [Features](docs/FEATURES.md)
-- [Testing](docs/TESTING.md)
-- [Known Issues](docs/KNOWN_ISSUES.md)
-
-## Contributing
-
-Contributions from developers, designers, testers and open-source enthusiasts are welcome.
-
-You can contribute by:
-
-- Reporting bugs
-- Suggesting improvements
-- Improving documentation
-- Developing new features
-- Improving accessibility
-- Writing automated tests
-- Reviewing code
-- Improving performance and security
-
-Please review the [Contribution Guidelines](CONTRIBUTING.md) before submitting changes.
-
-## Security Reporting
-
-If you discover a potential security vulnerability, please report it responsibly through an available private reporting channel.
-
-Avoid publishing sensitive vulnerability details, credentials or private business information in public GitHub issues.
-
-## License
-
-NEXU is licensed under the **GNU General Public License v3.0 (GPL-3.0)**.
-
-See the [LICENSE](LICENSE) file for the complete license terms.
-
-Third-party components and assets remain subject to their respective licenses.
-
-## Project Maintainer
-
-**Anand Raj Sharma**
-
-GitHub: [anandrajsharma21](https://github.com/anandrajsharma21)
-
-## Support the Project
-
-If you find NEXU useful or believe in its vision, consider supporting its development by starring the repository, sharing feedback, reporting issues or contributing to the project.
-
----
-
-### NEXU — Connecting Business Operations.
-
-Built with a vision for accessible, modern and integrated business management.
+NEXU application source is distributed under the [GNU General Public License v3](LICENSE). The invoice font carries a separate [SIL Open Font License](assets/invoices/OFL.txt). See [third-party notices](THIRD_PARTY_NOTICES.md) for platform assets and dependency licenses.
