@@ -21,10 +21,11 @@ import '../domain/gst_register_csv.dart';
 import '../domain/gst_input_credit.dart';
 import '../domain/gst_return_review.dart';
 import '../domain/gstr1_offline_csv.dart';
+import '../domain/gstr3b_outward_csv.dart';
 import 'gst_invoice_dialog.dart';
 import 'gst_portal_dialog.dart';
 
-enum _GstRegisterReport { outward, review, hsnB2b, hsnB2c, documents }
+enum _GstRegisterReport { outward, review, hsnB2b, hsnB2c, documents, gstr3b }
 
 final invoiceHistoryProvider = FutureProvider.autoDispose
     .family<List<Map>, InventoryScope>((ref, scope) async {
@@ -313,8 +314,12 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
     final hsn =
         report == _GstRegisterReport.hsnB2b ||
         report == _GstRegisterReport.hsnB2c;
+    final gstr3b = report == _GstRegisterReport.gstr3b;
     final reportingSection =
-        section != null || hsn || report == _GstRegisterReport.documents;
+        section != null ||
+        hsn ||
+        gstr3b ||
+        report == _GstRegisterReport.documents;
     final today = IndiaBusinessTime.calendarTime(DateTime.now());
     final lastDate = DateTime(today.year, today.month, today.day);
     final period = await showAppDateRangePicker(
@@ -325,7 +330,9 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
         start: DateTime(today.year, today.month),
         end: lastDate,
       ),
-      helpText: reportingSection
+      helpText: gstr3b
+          ? 'GSTR-3B reporting period'
+          : reportingSection
           ? 'GSTR-1 reporting period'
           : 'GST register period',
     );
@@ -405,6 +412,11 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
           _GstRegisterReport.documents => (
             'NEXU-GSTR1-documents-issued.csv',
             gstIssuedDocumentsOfflineCsv(documents, gstin!),
+          ),
+          _GstRegisterReport.gstr3b => (
+            'NEXU-GSTR3B-outward-${period.start.toIso8601String().substring(0, 10)}'
+                '-to-${period.end.toIso8601String().substring(0, 10)}.csv',
+            gstr3bOutwardCsv(documents, gstin: gstin!),
           ),
           _GstRegisterReport.review => (
             'NEXU-GST-return-review.csv',
@@ -780,6 +792,12 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                               child: const Text(
                                 'GSTR-1 issued tax documents CSV',
                               ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                report: _GstRegisterReport.gstr3b,
+                              ),
+                              child: const Text('GSTR-3B outward GST review'),
                             ),
                           ],
                           child: const Padding(
