@@ -125,6 +125,53 @@ void main() {
       },
     ]);
     expect(csv, contains('Verify date and tax heads'));
+    expect(csv, contains('Confirm statutory eligibility before claiming'));
     expect(csv, contains('"Sections outside this B2B review","cdnr"'));
+  });
+
+  test('GSTR-2B review flags blocked, reverse-charge and unresolved bills', () {
+    final statement = readGstr2b(
+      jsonEncode({
+        'gstin': '27AAPFU0939F1ZV',
+        'rtnprd': '122026',
+        'docdata': {
+          'b2b': [
+            {
+              'ctin': '27AAACR5055K1Z7',
+              'inv': [
+                for (final (number, available, reverse, reason) in [
+                  ('A-1', ' n ', 'N', 'Time limit'),
+                  ('A-2', 'Y', 'y', ''),
+                  ('A-3', 'Y', 'N', ''),
+                  ('A-4', '', 'N', ''),
+                ])
+                  {
+                    'inum': number,
+                    'dt': '13-12-2026',
+                    'val': 118,
+                    'itcavl': available,
+                    'rev': reverse,
+                    'rsn': reason,
+                    'cgst': 9,
+                    'sgst': 9,
+                  },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    final csv = inputCreditReviewCsv(statement, [
+      {'status': 'amounts-match'},
+      {'status': 'amounts-match'},
+      {'status': 'return-review'},
+      {'status': 'amounts-match'},
+    ]);
+    final rows = csv.split('\r\n');
+    expect(rows[1], contains('"N","Time limit","N"'));
+    expect(rows[1], contains('GST Portal marks credit unavailable'));
+    expect(rows[2], contains('Confirm reverse-charge tax payment'));
+    expect(rows[3], contains('Review supplier return and credit note'));
+    expect(rows[4], contains('Review statement availability'));
   });
 }

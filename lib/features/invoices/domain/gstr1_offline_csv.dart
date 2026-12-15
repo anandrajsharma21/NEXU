@@ -1,7 +1,15 @@
 import '../../../core/utils/india_business_time.dart';
 import 'gst_register_csv.dart';
 
-enum Gstr1Section { b2b, b2cl, cdnr }
+enum Gstr1Section {
+  b2b,
+  b2cl,
+  b2cs,
+  cdnr,
+  cdnur;
+
+  bool get needsConsumerCreditOrigins => this == b2cs || this == cdnur;
+}
 
 final gstr1B2clThresholdChange = DateTime(2024, 8);
 
@@ -59,7 +67,14 @@ const _months = [
   'Dec',
 ];
 
-/// Matches the GST Returns Offline Tool's regular B2B, B2CL and CDNR templates.
+int _b2clThreshold(DateTime period) =>
+    period.isBefore(gstr1B2clThresholdChange) ? 25000000 : 10000000;
+
+DateTime _indiaDay(int millis) => IndiaBusinessTime.calendarTime(
+  DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true),
+);
+
+/// Exports the GST Returns Offline Tool CSVs supported for domestic supplies.
 String gstr1OfflineCsv(
   Iterable<Map> documents, {
   required String gstin,
@@ -71,15 +86,13 @@ String gstr1OfflineCsv(
   if (!gstinPattern.hasMatch(registration)) {
     throw const FormatException('Set the supplier GSTIN in Business Profile.');
   }
-  final credit = section == Gstr1Section.cdnr;
   final largeConsumer = section == Gstr1Section.b2cl;
-  if (largeConsumer && periodEnd == null) {
+  final smallConsumer = section == Gstr1Section.b2cs;
+  final consumerNote = section == Gstr1Section.cdnur;
+  final consumer = largeConsumer || smallConsumer || consumerNote;
+  if ((largeConsumer || smallConsumer) && periodEnd == null) {
     throw const FormatException('Choose the GSTR-1 reporting period.');
   }
-  final largeConsumerThreshold =
-      periodEnd != null && periodEnd.isBefore(gstr1B2clThresholdChange)
-      ? 25000000
-      : 10000000;
   final rows = <List<Object?>>[
     switch (section) {
       Gstr1Section.cdnr => [
@@ -123,14 +136,40 @@ String gstr1OfflineCsv(
         'Cess Amount',
         'E-Commerce GSTIN',
       ],
+      Gstr1Section.b2cs => [
+        'Type',
+        'Place Of Supply',
+        'Rate',
+        'Applicable % of Tax Rate',
+        'Taxable Value',
+        'Cess Amount',
+        'E-Commerce GSTIN',
+      ],
+      Gstr1Section.cdnur => [
+        'UR Type',
+        'Note Number',
+        'Note Date',
+        'Note Type',
+        'Place Of Supply',
+        'Note Value',
+        'Applicable % of Tax Rate',
+        'Rate',
+        'Taxable Value',
+        'Cess Amount',
+      ],
     },
   ];
   final numbers = <String>{};
+  final consumerTotals = <String, Map<int, int>>{};
   for (final document in documents) {
     final recipient = document['buyerGstin'];
+    final type = document['type'];
+    final credit = type == 'Credit note';
     if (document['sellerGstin'] != registration ||
-        document['type'] != (credit ? 'Credit note' : 'Invoice') ||
-        (largeConsumer ? recipient != null : recipient == null)) {
+        (type != 'Invoice' && !credit) ||
+        (credit && (section == Gstr1Section.b2b || largeConsumer)) ||
+        (!credit && (section == Gstr1Section.cdnr || consumerNote)) ||
+        (consumer ? recipient != null : recipient == null)) {
       continue;
     }
     final number = document['number'];
@@ -138,7 +177,7 @@ String gstr1OfflineCsv(
     final place = _places[state];
     final millis = document['date'];
     final lines = document['lines'];
-    if ((!largeConsumer &&
+    if ((!consumer &&
             (recipient is! String || !gstinPattern.hasMatch(recipient))) ||
         number is! String ||
         !RegExp(r'^[0-9A-Z/-]{1,16}$').hasMatch(number) ||
@@ -150,10 +189,9 @@ String gstr1OfflineCsv(
         'Check the GST details in the outward register.',
       );
     }
-    if (largeConsumer && state == registration.substring(0, 2)) continue;
-    final day = IndiaBusinessTime.calendarTime(
-      DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true),
-    );
+    final interstate = state != registration.substring(0, 2);
+    if ((largeConsumer || consumerNote) && !interstate) continue;
+    final day = _indiaDay(millis);
     final year = (day.year % 100).toString().padLeft(2, '0');
     final date = '${day.day}-${_months[day.month - 1]}-$year';
     final taxable = <int, int>{};
@@ -178,14 +216,54 @@ String gstr1OfflineCsv(
       taxable.update(rate, (amount) => amount + net, ifAbsent: () => net);
       total += gross;
     }
-    if (largeConsumer && total <= largeConsumerThreshold) continue;
+    if (consumer && interstate) {
+      final bool large;
+      if (credit) {
+        final originalDate = document['originalInvoiceDate'];
+        final originalTotal = document['originalInvoiceTotalMinor'];
+        if (originalDate is! int ||
+            originalDate > millis ||
+            originalTotal is! int ||
+            originalTotal < total) {
+          throw const FormatException(
+            'An original GST invoice could not be verified.',
+          );
+        }
+        large = originalTotal > _b2clThreshold(_indiaDay(originalDate));
+      } else {
+        large = total > _b2clThreshold(periodEnd!);
+      }
+      if (large == smallConsumer) continue;
+    }
     if (!numbers.add(number)) {
       throw const FormatException('Check for duplicate GST document numbers.');
     }
-    final receiver = document['buyerName'] as String? ?? '';
     final value = gstRupees(total);
     final pos = '$state-$place';
+    if (smallConsumer) {
+      final rates = consumerTotals.putIfAbsent(pos, () => {});
+      for (final entry in taxable.entries) {
+        final amount = credit ? -entry.value : entry.value;
+        rates.update(entry.key, (net) => net + amount, ifAbsent: () => amount);
+      }
+      continue;
+    }
     for (final entry in taxable.entries) {
+      if (consumerNote) {
+        rows.add([
+          'B2CL',
+          number,
+          date,
+          'C',
+          pos,
+          value,
+          '',
+          entry.key / 100,
+          gstRupees(entry.value),
+          '0.00',
+        ]);
+        continue;
+      }
       if (largeConsumer) {
         rows.add([
           number,
@@ -202,7 +280,7 @@ String gstr1OfflineCsv(
       }
       rows.add([
         recipient,
-        receiver,
+        document['buyerName'] as String? ?? '',
         number,
         date,
         if (credit) ...[
@@ -223,6 +301,21 @@ String gstr1OfflineCsv(
         entry.key / 100,
         gstRupees(entry.value),
         '0.00',
+      ]);
+    }
+  }
+  for (final place in consumerTotals.entries) {
+    for (final rate in place.value.entries) {
+      if (rate.value == 0) continue;
+      // Keep negative net amounts numeric so the CSV sanitizer preserves them.
+      rows.add([
+        'OE',
+        place.key,
+        rate.key / 100,
+        '',
+        rate.value / 100,
+        '0.00',
+        '',
       ]);
     }
   }

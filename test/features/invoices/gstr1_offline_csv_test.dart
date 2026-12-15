@@ -143,4 +143,91 @@ void main() {
     );
     expect(() => export([]), throwsFormatException);
   });
+
+  final consumer = {...invoice, 'buyerGstin': null};
+  final period = DateTime(2026, 12, 31);
+  final consumerCredit = {
+    ...consumer,
+    'type': 'Credit note',
+    'number': 'CN-01',
+    'stateCode': '29',
+    'lines': [
+      {'rate': 1800, 'taxableMinor': 5000, 'totalMinor': 5900},
+    ],
+    'originalInvoiceDate': DateTime.utc(2024, 7, 31).millisecondsSinceEpoch,
+    'originalInvoiceTotalMinor': 15000000,
+  };
+
+  test(
+    'B2CS nets consumer credits by place and rate, including negative totals',
+    () {
+      final csv = gstr1OfflineCsv(
+        [
+          consumer,
+          consumerCredit,
+          {...consumerCredit, 'number': 'CN-02', 'stateCode': '27'},
+          {
+            ...consumerCredit,
+            'number': 'CN-03',
+            'originalInvoiceTotalMinor': 25000001,
+          },
+          invoice,
+        ],
+        gstin: seller,
+        section: Gstr1Section.b2cs,
+        periodEnd: period,
+      );
+      expect(csv.split('\r\n'), [
+        'Type,Place Of Supply,Rate,Applicable % of Tax Rate,Taxable Value,Cess Amount,E-Commerce GSTIN',
+        '"OE","27-Maharashtra","18.0","","100.0","0.00",""',
+        '"OE","27-Maharashtra","5.0","","60.0","0.00",""',
+        '"OE","29-Karnataka","18.0","","-50.0","0.00",""',
+      ]);
+    },
+  );
+
+  test(
+    'CDNUR uses the original invoice threshold and a positive credit value',
+    () {
+      final csv = gstr1OfflineCsv(
+        [
+          consumerCredit,
+          {
+            ...consumerCredit,
+            'number': 'CN-02',
+            'originalInvoiceDate': DateTime.utc(
+              2024,
+              7,
+              31,
+              18,
+              30,
+            ).millisecondsSinceEpoch,
+          },
+          {...consumerCredit, 'number': 'CN-03', 'stateCode': '27'},
+        ],
+        gstin: seller,
+        section: Gstr1Section.cdnur,
+      );
+      expect(csv.split('\r\n'), [
+        'UR Type,Note Number,Note Date,Note Type,Place Of Supply,Note Value,Applicable % of Tax Rate,Rate,Taxable Value,Cess Amount',
+        '"B2CL","CN-02","15-Dec-26","C","29-Karnataka","59.00","","18.0","50.00","0.00"',
+      ]);
+    },
+  );
+
+  test('consumer sections reject unlinked interstate notes', () {
+    for (final section in [Gstr1Section.b2cs, Gstr1Section.cdnur]) {
+      expect(
+        () => gstr1OfflineCsv(
+          [
+            {...consumerCredit, 'originalInvoiceDate': null},
+          ],
+          gstin: seller,
+          section: section,
+          periodEnd: period,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
 }

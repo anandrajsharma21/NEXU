@@ -337,7 +337,7 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
           'Set the supplier GSTIN in Business Profile.',
         );
       }
-      if (section == Gstr1Section.b2cl &&
+      if ((section == Gstr1Section.b2cl || section == Gstr1Section.b2cs) &&
           period.start.isBefore(gstr1B2clThresholdChange) &&
           !period.end.isBefore(gstr1B2clThresholdChange)) {
         throw const FormatException(
@@ -358,6 +358,8 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
             'start': start.millisecondsSinceEpoch,
             'end': end.millisecondsSinceEpoch,
             'after': ?after,
+            if (section?.needsConsumerCreditOrigins ?? false)
+              'includeConsumerCreditOrigins': true,
           },
         }) as Map;
         if (!mounted) return;
@@ -400,7 +402,10 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error.code == 'invalid-argument'
+              error.code == 'failed-precondition' &&
+                      (section?.needsConsumerCreditOrigins ?? false)
+                  ? 'Check the original invoices for the consumer credit notes.'
+                  : error.code == 'invalid-argument'
                   ? 'Choose a GST register period of up to 366 days.'
                   : 'Could not load the GST register.',
             ),
@@ -708,6 +713,22 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                               ),
                               child: const Text(
                                 'GSTR-1 registered credit notes CSV',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                section: Gstr1Section.b2cs,
+                              ),
+                              child: const Text(
+                                'GSTR-1 B2C other supplies CSV',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                section: Gstr1Section.cdnur,
+                              ),
+                              child: const Text(
+                                'GSTR-1 B2C large credit notes CSV',
                               ),
                             ),
                             PopupMenuItem(
