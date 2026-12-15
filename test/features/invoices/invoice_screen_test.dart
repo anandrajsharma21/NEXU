@@ -85,6 +85,19 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+        tester.view.resetViewInsets();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(reports);
+        await tester.pumpAndSettle();
+        final issuedDocuments = find.text('GSTR-1 issued tax documents CSV');
+        await tester.ensureVisible(issuedDocuments);
+        await tester.pumpAndSettle();
+        expect(issuedDocuments.hitTestable(), findsOneWidget);
+        await tester.tap(issuedDocuments);
+        await tester.pumpAndSettle();
+        expect(find.text('GSTR-1 reporting period'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       });
 
       testWidgets('invoice confirmation fits in ${mode.name} at ${scale}x', (

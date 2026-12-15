@@ -24,6 +24,77 @@ void main() {
     member: OrganizationMember.owner(userId: 'owner', organizationId: 'demo'),
   );
 
+  testWidgets(
+    'Sales searches invoice numbers and filters partially posted credit sales',
+    (tester) async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1024, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const sales = (scope: scope, collection: 'sales');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentWorkspaceProvider.overrideWithValue(workspace),
+            currentPermissionsProvider.overrideWithValue({
+              AppPermission.viewSales,
+            }),
+            inventoryItemsProvider(sales).overrideWith(
+              (_) => Stream.value([
+                {
+                  'id': 'credit-sale',
+                  'productName': 'Credit order',
+                  'lines': [
+                    {'productName': 'Copper cable'},
+                  ],
+                  'quantity': 1,
+                  'totalMinor': 8000,
+                  'invoiceNumber': 'T/2026/00000021',
+                  'paymentMethod': 'credit',
+                  'financeStatus': 'partiallyPosted',
+                  'status': 'completed',
+                },
+                {
+                  'id': 'cash-sale',
+                  'productName': 'Cash order',
+                  'quantity': 1,
+                  'totalMinor': 4000,
+                  'invoiceNumber': 'T/2026/00000022',
+                  'paymentMethod': 'cash',
+                  'financeStatus': 'posted',
+                  'status': 'completed',
+                },
+              ]),
+            ),
+          ],
+          child: const MaterialApp(home: SalesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final search = find.widgetWithText(TextFormField, 'Search sales');
+      await tester.enterText(search, '  T/2026/00000021 copper ');
+      await tester.pumpAndSettle();
+      expect(find.text('Credit order'), findsOneWidget);
+      expect(find.text('Cash order'), findsNothing);
+      await tester.enterText(search, '');
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      final finance = find.byType(DropdownButtonFormField<String>).last;
+      await tester.tap(finance);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Partially posted').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Credit order'), findsOneWidget);
+      expect(find.text('Cash order'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'cancelled'));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching sales'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final brightness in Brightness.values) {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets('Sales stays navigable in ${brightness.name} at ${scale}x', (
