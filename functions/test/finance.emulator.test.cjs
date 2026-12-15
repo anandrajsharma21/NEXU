@@ -16,6 +16,7 @@ const {monthlyActivity, setExpenseBudget} = require("../lib/finance/finance.repo
 const {journalOverview, journalPeriod, postJournal, resolveJournal, reverseJournal} = require("../lib/finance/finance.journal");
 const {issueInvoice} = require("../lib/invoices/invoice.issue");
 const {listInvoices} = require("../lib/invoices/invoice.list");
+const {buildGstInvoice, gstInvoiceDetails} = require("../lib/invoices/invoice.gst");
 const {returnSale} = require("../lib/sales/sales.return");
 const {readSubscription} = require("../lib/workspace/workspace.subscription");
 const {teamRoster, teamUpdate} = require("../lib/team/team.handlers");
@@ -384,6 +385,108 @@ test("issued paid invoice returns credit stock and invoice exactly once", async 
   assert.equal((await invoice.collection("creditNotes").get()).size, 2);
   assert.equal((await product.get()).get("stockQuantity"), 3);
 });
+test("GST issue, credit notes and register reconcile and protect workspace data", async () => {
+  const sale = org.collection("sales").doc("gst-sale");
+  const invoice = org.collection("invoices").doc(sale.id);
+  const product = org.collection("products").doc("gst-product");
+  const customer = org.collection("customers").doc("gst-buyer");
+  const line = {
+    productId: product.id, productName: "GST item", quantity: 2,
+    unitPriceMinor: 101, discountMinor: 0, taxBasisPoints: 2500,
+    taxableMinor: 202, taxMinor: 51, totalMinor: 253,
+  };
+  await product.set({organizationId: org.id, name: "GST item", sku: "gst",
+    schemaVersion: 1, version: 1, isArchived: false, stockQuantity: 1,
+    purchasePriceMinor: 10, sellingPriceMinor: 101, lowStockThreshold: 0});
+  await customer.set({organizationId: org.id, name: "Registered buyer",
+    billingAddress: "Directory billing address", gstin: "27AAPFU0939F1ZV"});
+  await sale.set({organizationId: org.id, invoiceId: invoice.id, status: "completed",
+    paymentMethod: "cash", financeStatus: "posted", schemaVersion: 2, lines: [line]});
+  await invoice.set({organizationId: org.id, saleId: sale.id, status: "draft",
+    totalMinor: line.totalMinor, taxableMinor: line.taxableMinor, taxMinor: line.taxMinor,
+    lines: [line], createdAt: new Date(), customerId: customer.id});
+  const draft = (await listInvoices(request({}))).find((item) => item.id === invoice.id);
+  assert.deepEqual(draft.gstBuyer, {name: "Registered buyer",
+    address: "Directory billing address", gstin: "27AAPFU0939F1ZV"});
+  const gst = {sellerName: "Registered seller", sellerGstin: "27AAPFU0939F1ZV",
+    sellerAddress: "Supplier address", buyerName: "Registered buyer",
+    buyerAddress: "Billing address", deliveryAddress: "Delivery address",
+    buyerGstin: "27AAPFU0939F1ZV", stateCode: "27", domesticForwardCharge: true,
+    lines: [{hsn: "6109", unit: "PCS"}]};
+  const issue = {invoiceId: invoice.id, revision: 0, gst};
+  const interstate = buildGstInvoice(gstInvoiceDetails({...gst, stateCode: "29"}),
+    {lines: [line], ...line});
+  assert.equal(interstate.igstMinor, 51);
+  assert.equal(interstate.cgstMinor, 0);
+  const unionTerritory = buildGstInvoice({
+    ...gstInvoiceDetails(gst), stateCode: "04", sellerGstin: "04AAPFU0939F1ZV",
+  }, {lines: [line], ...line});
+  assert.equal(unionTerritory.localTax, "UTGST");
+  assert.equal(unionTerritory.localMinor, 26);
+  await assert.rejects(issueInvoice(request(issue, "finance-employee")),
+    {code: "permission-denied"});
+  await assert.rejects(issueInvoice(request({...issue, gst: {...gst,
+    sellerGstin: "27AAPFU0939F1ZX"}})), {code: "invalid-argument"});
+  const [first, replay] = await Promise.all([
+    issueInvoice(request(issue)), issueInvoice(request(issue)),
+  ]);
+  assert.deepEqual(first, replay);
+  assert.match(first.number, /^T\/\d{4}\/\d{8}$/);
+  await assert.rejects(issueInvoice(request({...issue, gst: {...gst,
+    stateCode: "29"}})), {code: "already-exists"});
+  const document = (await listInvoices(request({}))).find((item) => item.id === invoice.id);
+  assert.equal(document.gst.cgstMinor, 25);
+  assert.equal(document.gst.localMinor, 26);
+  const rtn = {saleId: sale.id, productId: product.id, quantity: 1, reason: "Damaged"};
+  const partial = request({...rtn, requestId: "gst-partial"});
+  assert.deepEqual(await returnSale(partial), await returnSale(partial));
+  await returnSale(request({...rtn, requestId: "gst-remainder"}));
+  const creditRequest = {creditNotesFor: invoice.id};
+  await assert.rejects(listInvoices(request(creditRequest, "finance-employee")),
+    {code: "permission-denied"});
+  const credits = await listInvoices(request(creditRequest));
+  assert.equal(credits.notes.length, 2);
+  for (const note of credits.notes) {
+    assert.match(note.number, /^CN\/\d{4}\/\d{8}$/);
+    assert.equal(note.amountMinor, note.gst.taxableMinor + note.gst.taxMinor);
+  }
+  for (const key of ["taxableMinor", "taxMinor", "cgstMinor", "localMinor"]) {
+    assert.equal(credits.notes.reduce((sum, note) => sum + note.gst[key], 0),
+      document.gst[key]);
+  }
+  const registerRequest = {gstRegister: {
+    start: Date.now() - 86400000, end: Date.now() + 86400000,
+  }};
+  await assert.rejects(listInvoices(request(registerRequest, "finance-employee")),
+    {code: "permission-denied"});
+  const register = await listInvoices(request(registerRequest));
+  assert.deepEqual(register.documents.map((row) => row.type),
+    ["Invoice", "Credit note", "Credit note"]);
+  assert.equal(register.documents[1].originalNumber, first.number);
+});
+
+test("invoice history paginates tied creation dates without duplicates", async () => {
+  const batch = db.batch();
+  const createdAt = new Date();
+  for (let index = 0; index < 102; index++) {
+    const id = "invoice-page-" + String(index).padStart(3, "0");
+    batch.set(org.collection("invoices").doc(id), {
+      organizationId: org.id, saleId: id, createdAt, status: "draft",
+      draftNumber: id, totalMinor: 0, taxMinor: 0, lines: [],
+    });
+  }
+  await batch.commit();
+  const first = await listInvoices(request({}));
+  const cursor = first[99].id;
+  const earlier = await listInvoices(request({afterInvoice: cursor}));
+  assert.equal(first.length, 100);
+  const ids = [...first, ...earlier].map((record) => record.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(ids.filter((id) => id.startsWith("invoice-page-")).length, 102);
+  await assert.rejects(listInvoices(request({afterInvoice: "missing"})),
+    {code: "invalid-argument"});
+});
+
 test("journal recovery closes outstanding requests without double posting", async () => {
   const lines = [
     {accountId: "cash", debitMinor: 55, creditMinor: 0},

@@ -44,7 +44,7 @@ export async function voidInvoice(request: CallableRequest) {
     }
     tx.update(invoice, {status: "void", voidedBy: uid,
       voidedAt: FieldValue.serverTimestamp(), voidReason: d.reason.trim()});
-    tx.update(sale, {invoiceId: FieldValue.delete()});
+    tx.update(sale, {invoiceId: FieldValue.delete(), lastVoidInvoiceId: id});
     return {success: true, id};
   });
 }

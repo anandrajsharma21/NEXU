@@ -38,6 +38,7 @@ export async function cancelSale(request: CallableRequest) {
     }
     if (s.get("status") === "cancelled") return {success: true, id};
     if (s.get("status") !== "completed" ||
+        s.get("hasReturns") === true ||
         s.get("financeStatus") !== "unposted" ||
         s.get("paymentMethod") !== "credit" ||
         (s.get("receivablePaidMinor") ?? 0) !== 0) {

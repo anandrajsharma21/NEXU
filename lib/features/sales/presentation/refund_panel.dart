@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/app_permission.dart';
+import '../../finance/domain/utils/money_utils.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/presentation/inventory_provider.dart';
 import '../../workspace/presentation/providers/workspace_provider.dart';
@@ -106,7 +107,17 @@ class _RefundPanelState extends ConsumerState<RefundPanel> {
                   title: Text('Return ${item['quantity']} units'),
                   subtitle: Text(
                     [
-                      item['refundStatus'].toString(),
+                      switch (item['refundStatus']) {
+                        'notRequired' => 'No cash refund due',
+                        'externallyConfirmed' => 'Refund confirmed',
+                        _ => 'Refund pending',
+                      },
+                      if (item['receivableAppliedMinor'] case final num amount
+                          when amount > 0)
+                        'Applied to balance ${MoneyUtils.format(amount.toInt())}',
+                      if (item['refundMinor'] case final num amount
+                          when amount > 0)
+                        'Cash refund ${MoneyUtils.format(amount.toInt())}',
                       if (item['creditNoteNumber'] != null)
                         "Credit note ${item['creditNoteNumber']}",
                     ].join('\n'),

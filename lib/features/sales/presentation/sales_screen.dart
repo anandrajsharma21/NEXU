@@ -427,8 +427,13 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
                     hasPermissionProvider(AppPermission.processRefund),
                   ) &&
                   sale['status'] == 'completed' &&
-                  sale['paymentMethod'] != 'credit' &&
-                  ['unposted', 'posted'].contains(sale['financeStatus']) &&
+                  ([
+                        'unposted',
+                        'posted',
+                        'notRequired',
+                      ].contains(sale['financeStatus']) ||
+                      (sale['paymentMethod'] == 'credit' &&
+                          sale['financeStatus'] == 'partiallyPosted')) &&
                   (sale['invoiceId'] == null || sale['invoiceNumber'] != null))
                 TextButton(
                   onPressed: busy || pendingReturn != null
@@ -465,6 +470,7 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
               if (canCancel &&
                   sale['status'] == 'completed' &&
                   sale['paymentMethod'] == 'credit' &&
+                  sale['hasReturns'] != true &&
                   sale['invoiceId'] == null &&
                   sale['financeStatus'] == 'unposted')
                 TextButton(

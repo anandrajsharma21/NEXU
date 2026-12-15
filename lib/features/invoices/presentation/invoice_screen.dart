@@ -1,15 +1,26 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/app_permission.dart';
 import '../../../core/services/firebase_callable_client.dart';
+import '../../../core/utils/india_business_time.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../finance/domain/utils/money_utils.dart';
 import '../../inventory/data/inventory_repository.dart';
 import '../../inventory/presentation/inventory_provider.dart';
+import '../../sales/presentation/credit_collection_button.dart';
 import '../../workspace/presentation/providers/workspace_provider.dart';
 import '../domain/invoice_pdf.dart';
+import '../domain/gst_register_csv.dart';
+import '../domain/gst_input_credit.dart';
+import '../domain/gst_return_review.dart';
+import 'gst_invoice_dialog.dart';
+import 'gst_portal_dialog.dart';
 
 final invoiceHistoryProvider = FutureProvider.autoDispose
     .family<List<Map>, InventoryScope>((ref, scope) async {
@@ -55,20 +66,74 @@ class _InvoiceHistory extends ConsumerStatefulWidget {
 
 class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
   bool _busy = false;
+  bool _loadingEarlier = false;
+  bool _endOfHistory = false;
+  final _earlier = <Map>[];
+  int _historyVersion = 0;
   String _query = '';
   String? _status;
 
-  Future<void> _savePdf(Map invoice) async {
+  void _refreshHistory() {
+    setState(() {
+      _historyVersion++;
+      _loadingEarlier = false;
+      _endOfHistory = false;
+      _earlier.clear();
+    });
+    ref.invalidate(invoiceHistoryProvider(widget.scope));
+  }
+
+  Future<void> _loadEarlier(String cursor) async {
+    if (_loadingEarlier) return;
+    final version = _historyVersion;
+    setState(() => _loadingEarlier = true);
+    try {
+      final repository = ref.read(inventoryRepositoryProvider);
+      repository.check(widget.scope);
+      final result = await FirebaseCallableClient().call('invoiceList', {
+        'organizationId': widget.scope.organizationId,
+        'afterInvoice': cursor,
+      });
+      if (!mounted || version != _historyVersion) return;
+      repository.check(widget.scope);
+      final page = (result as List).cast<Map>();
+      setState(() {
+        _earlier.addAll(page);
+        _endOfHistory = page.length < 100;
+      });
+    } catch (_) {
+      if (mounted && version == _historyVersion) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not load earlier invoices.')),
+        );
+      }
+    } finally {
+      if (mounted && version == _historyVersion) {
+        setState(() => _loadingEarlier = false);
+      }
+    }
+  }
+
+  Future<void> _savePdf(Map invoice, {Map? creditNote, Map? correction}) async {
     if (_busy || ref.read(inventoryScopeProvider) != widget.scope) return;
     setState(() => _busy = true);
     try {
-      final bytes = await buildInvoicePdf(invoice);
+      final bytes = correction == null
+          ? await buildInvoicePdf(invoice, creditNote: creditNote)
+          : await buildInvoiceCorrectionPdf(invoice, correction);
       if (!mounted || ref.read(inventoryScopeProvider) != widget.scope) {
         return;
       }
-      final number = (invoice['invoiceNumber'] as String).replaceAll('/', '-');
+      final number =
+          ((creditNote?['number'] ?? invoice['invoiceNumber']) as String)
+              .replaceAll('/', '-');
       await FilePicker.saveFile(
-        fileName: 'Invoice-$number.pdf',
+        fileName: switch ((correction, creditNote)) {
+          (final Map addendum, _) =>
+            'Correction-$number-${addendum['revision']}.pdf',
+          (_, final Map _) => 'Credit-note-$number.pdf',
+          _ => 'Invoice-$number.pdf',
+        },
         bytes: bytes,
         mimeType: 'application/pdf',
       );
@@ -83,33 +148,300 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
     }
   }
 
-  Future<void> _editDraft(Map invoice) async {
-    var reference = invoice['reference'] as String;
-    var paymentTerms = invoice['paymentTerms'] as String;
+  Future<void> _issueTaxInvoice(Map invoice) async {
+    final supplier = ref.read(currentWorkspaceProvider)?.organization;
+    final buyer = invoice['gstBuyer'] as Map?;
+    final details = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => GstInvoiceDialog(
+        invoice: invoice,
+        defaults: {
+          'sellerName': supplier?.legalName ?? supplier?.name,
+          'sellerGstin': supplier?.gstin,
+          'sellerAddress': supplier?.address,
+          'buyerName': buyer?['name'] as String?,
+          'buyerGstin': buyer?['gstin'] as String?,
+          'buyerAddress': buyer?['address'] as String?,
+        },
+      ),
+    );
+    if (details == null) return;
+    await _updateDraft('invoiceIssue', {
+      'invoiceId': invoice['id'],
+      'revision': invoice['revision'],
+      'gst': details,
+    }, 'Could not confirm issuance. Refresh the invoice.');
+  }
+
+  Future<void> _showCreditNotes(Map invoice) async {
+    final selected = await showDialog<Map>(
+      context: context,
+      builder: (_) => _CreditNotesDialog(
+        load: (after) async {
+          final repository = ref.read(inventoryRepositoryProvider);
+          repository.check(widget.scope);
+          final result = await FirebaseCallableClient().call('invoiceList', {
+            'organizationId': widget.scope.organizationId,
+            'creditNotesFor': invoice['id'],
+            'after': ?after,
+          });
+          repository.check(widget.scope);
+          return result as Map;
+        },
+      ),
+    );
+    if (mounted && selected != null) {
+      await _savePdf(invoice, creditNote: selected);
+    }
+  }
+
+  Future<void> _prepareGstPortal(
+    Map invoice, {
+    bool standaloneEway = false,
+  }) async {
+    final request = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) =>
+          GstPortalDialog(invoice: invoice, standaloneEway: standaloneEway),
+    );
+    if (request == null ||
+        !mounted ||
+        ref.read(inventoryScopeProvider) != widget.scope) {
+      return;
+    }
+    try {
+      final number = (invoice['invoiceNumber'] as String).replaceAll('/', '-');
+      await FilePicker.saveFile(
+        fileName:
+            "${standaloneEway ? 'E-way-bill' : 'IRP'}-request-$number.json",
+        mimeType: 'application/json',
+        bytes: utf8.encode(const JsonEncoder.withIndent('  ').convert(request)),
+      );
+    } catch (_) {
+      if (mounted) {
+        AppSnackbar.error(context, 'Could not save the IRP request.');
+      }
+    }
+  }
+
+  Future<void> _reviewInputCredit() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Open GSTR-2B JSON',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (file == null || !mounted) return;
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in file.readAsByteStream()) {
+        if (bytes.length + chunk.length > 5 * 1024 * 1024) {
+          throw const FormatException('Choose a GSTR-2B JSON up to 5 MB.');
+        }
+        bytes.add(chunk);
+      }
+      final statement = readGstr2b(utf8.decode(bytes.takeBytes()));
+      if (statement.bills.isEmpty) {
+        if (mounted) {
+          AppSnackbar.info(context, 'No B2B bills in this statement.');
+        }
+        return;
+      }
+      if (!mounted) return;
+      final repository = ref.read(inventoryRepositoryProvider);
+      final client = FirebaseCallableClient();
+      final matches = <Map>[];
+      for (var start = 0; start < statement.bills.length; start += 50) {
+        repository.check(widget.scope);
+        final rows = statement.bills
+            .skip(start)
+            .take(50)
+            .map(
+              (bill) => {
+                for (final key in [
+                  'supplierGstin',
+                  'number',
+                  'totalMinor',
+                  'taxMinor',
+                ])
+                  key: bill[key],
+              },
+            )
+            .toList();
+        final result = await client.call('invoiceList', {
+          'organizationId': widget.scope.organizationId,
+          'gstInputCredit': {'gstin': statement.gstin, 'rows': rows},
+        });
+        if (!mounted) return;
+        repository.check(widget.scope);
+        matches.addAll((result as List).cast<Map>());
+      }
+      await FilePicker.saveFile(
+        fileName: 'NEXU-GSTR-2B-review-${statement.period}.csv',
+        mimeType: 'text/csv',
+        bytes: utf8.encode(inputCreditReviewCsv(statement, matches)),
+      );
+    } on FormatException catch (error) {
+      if (mounted) AppSnackbar.error(context, error.message);
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) {
+        AppSnackbar.error(
+          context,
+          error.code == 'invalid-argument'
+              ? error.message ?? 'Check the GSTR-2B file.'
+              : 'Could not review the GSTR-2B statement.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        AppSnackbar.error(context, 'Could not save the GSTR-2B review.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _exportGstRegister({bool summary = false}) async {
+    final today = IndiaBusinessTime.calendarTime(DateTime.now());
+    final period = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2017, 7),
+      lastDate: DateTime(today.year, today.month, today.day),
+      helpText: 'GST register period',
+    );
+    if (!mounted ||
+        period == null ||
+        _busy ||
+        ref.read(inventoryScopeProvider) != widget.scope) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final repository = ref.read(inventoryRepositoryProvider);
+      final start = IndiaBusinessTime.startOfDay(period.start);
+      final end = IndiaBusinessTime.startOfDay(period.end)
+          .add(const Duration(days: 1));
+      final documents = <Map>[];
+      final client = FirebaseCallableClient();
+      String? after;
+      do {
+        repository.check(widget.scope);
+        final page = await client.call('invoiceList', {
+          'organizationId': widget.scope.organizationId,
+          'gstRegister': {
+            'start': start.millisecondsSinceEpoch,
+            'end': end.millisecondsSinceEpoch,
+            'after': ?after,
+          },
+        }) as Map;
+        if (!mounted) return;
+        repository.check(widget.scope);
+        documents.addAll((page['documents'] as List).cast<Map>());
+        after = page['next'] as String?;
+        if (documents.length >= 10000 && after != null) {
+          throw StateError('Choose a shorter period to export the register.');
+        }
+      } while (after != null);
+      if (documents.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No GST documents in this period.')),
+        );
+        return;
+      }
+      await FilePicker.saveFile(
+        fileName: summary
+            ? 'NEXU-GST-return-review.csv'
+            : 'NEXU-outward-GST-register.csv',
+        mimeType: 'text/csv',
+        bytes: utf8.encode(
+          summary ? gstReturnReviewCsv(documents) : gstRegisterCsv(documents),
+        ),
+      );
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.code == 'invalid-argument'
+                  ? 'Choose a GST register period of up to 366 days.'
+                  : 'Could not load the GST register.',
+            ),
+          ),
+        );
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save the GST register.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _editDraft(Map invoice, {bool correction = false}) async {
+    final previous = correction
+        ? invoice['commercialCorrection'] as Map?
+        : null;
+    final fields = previous ?? invoice;
+    var reference = fields['reference'] as String;
+    var paymentTerms = fields['paymentTerms'] as String;
+    var reason = '';
+    final form = GlobalKey<FormState>();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Edit invoice draft'),
+        title: Text(
+          correction ? 'Record commercial correction' : 'Edit invoice draft',
+        ),
         scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              initialValue: reference,
-              decoration: const InputDecoration(
-                labelText: 'Customer reference',
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (correction) ...[
+                const Text(
+                  'Record a corrected reference or payment terms as an addendum.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextFormField(
+                initialValue: reference,
+                decoration: const InputDecoration(
+                  labelText: 'Customer reference',
+                ),
+                maxLength: 120,
+                onChanged: (value) => reference = value,
               ),
-              maxLength: 120,
-              onChanged: (value) => reference = value,
-            ),
-            TextFormField(
-              initialValue: paymentTerms,
-              decoration: const InputDecoration(labelText: 'Payment terms'),
-              maxLength: 500,
-              maxLines: 3,
-              onChanged: (value) => paymentTerms = value,
-            ),
-          ],
+              TextFormField(
+                initialValue: paymentTerms,
+                decoration: const InputDecoration(labelText: 'Payment terms'),
+                maxLength: 500,
+                maxLines: 3,
+                onChanged: (value) => paymentTerms = value,
+              ),
+              if (correction)
+                TextFormField(
+                  decoration: const InputDecoration(
+                    labelText: 'Correction reason',
+                  ),
+                  maxLength: 500,
+                  maxLines: 2,
+                  onChanged: (value) => reason = value,
+                  validator: (value) => (value?.trim().isEmpty ?? true)
+                      ? 'Enter a reason.'
+                      : null,
+                ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -117,7 +449,9 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
             child: const Text('Back'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, true);
+            },
             child: const Text('Save details'),
           ),
         ],
@@ -126,10 +460,13 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
     if (confirmed != true) return;
     await _updateDraft('invoiceEdit', {
       'invoiceId': invoice['id'],
-      'revision': invoice['revision'],
+      'revision': correction
+          ? (previous == null ? 0 : previous['revision'])
+          : invoice['revision'],
       'reference': reference,
       'paymentTerms': paymentTerms,
-    }, 'Could not confirm the edit. Refresh the draft before retrying.');
+      if (correction) 'correctionReason': reason,
+    }, 'Could not confirm the edit. Refresh the invoice before retrying.');
   }
 
   Future<void> _voidDraft(String invoiceId) async {
@@ -186,7 +523,18 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
       await ref
           .read(inventoryRepositoryProvider)
           .mutate(widget.scope, function, data);
-      if (mounted) ref.invalidate(invoiceHistoryProvider(widget.scope));
+      if (mounted) _refreshHistory();
+    } on FirebaseFunctionsException catch (failure) {
+      if (mounted) {
+        final message = switch (failure.code) {
+          'invalid-argument' ||
+          'failed-precondition' ||
+          'already-exists' => failure.message ?? error,
+          _ => error,
+        };
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -211,7 +559,12 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
             ),
           ),
           data: (invoices) {
-            final visible = invoices.where((invoice) {
+            final recentIds = invoices.map((invoice) => invoice['id']).toSet();
+            final history = [
+              ...invoices,
+              ..._earlier.where((item) => !recentIds.contains(item['id'])),
+            ];
+            final visible = history.where((invoice) {
               final matchesStatus =
                   _status == null || invoice['status'] == _status;
               return matchesStatus &&
@@ -219,6 +572,7 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                     invoice['invoiceNumber'],
                     invoice['draftNumber'],
                     invoice['reference'],
+                    invoice['buyerName'],
                   ].whereType<String>().any(
                     (value) => value.toLowerCase().contains(_query),
                   );
@@ -228,7 +582,7 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                 constraints: const BoxConstraints(maxWidth: 1000),
                 child: RefreshIndicator(
                   onRefresh: () async {
-                    ref.invalidate(provider);
+                    _refreshHistory();
                     await ref
                         .read(provider.future)
                         .then<void>((_) {}, onError: (Object _) {});
@@ -246,17 +600,14 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                           description: 'Create a draft from a completed sale.',
                         )
                       else
-                        const AppSectionHeader(
-                          title: 'Recent invoices',
-                          subtitle: 'Search and filter the latest 100',
-                        ),
+                        const AppSectionHeader(title: 'Invoice history'),
                       if (invoices.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         TextFormField(
                           initialValue: _query,
                           decoration: const InputDecoration(
                             labelText: 'Find invoices',
-                            hintText: 'Invoice number or customer reference',
+                            hintText: 'Number, buyer or reference',
                             prefixIcon: Icon(Icons.search),
                           ),
                           onChanged: (value) => setState(
@@ -284,6 +635,40 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                         if (visible.isEmpty)
                           const ListTile(title: Text('No matching invoices')),
                       ],
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: PopupMenuButton<VoidCallback>(
+                          enabled: !_busy,
+                          tooltip: 'GST reports',
+                          onSelected: (action) => action(),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: _exportGstRegister,
+                              child: const Text('Export outward GST register'),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(summary: true),
+                              child: const Text('Export GST return review'),
+                            ),
+                            PopupMenuItem(
+                              value: _reviewInputCredit,
+                              child: const Text('Match GSTR-2B purchases'),
+                            ),
+                          ],
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: 12,
+                              horizontal: 8,
+                            ),
+                            child: Text('GST reports'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      CreditCollectionRecovery(
+                        scope: widget.scope,
+                        onRecorded: _refreshHistory,
+                      ),
                       for (final invoice in visible)
                         AppCard(
                           child: ExpansionTile(
@@ -301,6 +686,15 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                               "${MoneyUtils.format((invoice['totalMinor'] as num).toInt())}",
                             ),
                             children: [
+                              if (invoice['replacesDraftNumber']
+                                  case final String number)
+                                ListTile(title: Text('Replaces draft $number')),
+                              if (invoice['voidReason']
+                                  case final String reason)
+                                ListTile(
+                                  title: const Text('Reason for voiding'),
+                                  subtitle: Text(reason),
+                                ),
                               if (invoice['status'] == 'issued')
                                 TextButton.icon(
                                   onPressed: _busy
@@ -311,6 +705,42 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                                   ),
                                   label: const Text('Save PDF'),
                                 ),
+                              if (invoice['status'] == 'issued')
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _editDraft(
+                                          invoice,
+                                          correction: true,
+                                        ),
+                                  child: const Text(
+                                    'Record commercial correction',
+                                  ),
+                                ),
+                              if (invoice['commercialCorrection']
+                                  case final Map correction) ...[
+                                ListTile(
+                                  title: Text(
+                                    "Commercial correction ${correction['revision']}",
+                                  ),
+                                  subtitle: Text(
+                                    [
+                                      "Reference ${correction['reference']}",
+                                      "Payment terms ${correction['paymentTerms']}",
+                                      "${correction['reason']}",
+                                    ].join('\n'),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _savePdf(
+                                          invoice,
+                                          correction: correction,
+                                        ),
+                                  child: const Text('Save correction PDF'),
+                                ),
+                              ],
                               if ((invoice['creditNoteCount'] as num? ?? 0) > 0)
                                 ListTile(
                                   title: Text(
@@ -322,6 +752,30 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                                     ),
                                   ),
                                 ),
+                              if (invoice['creditBalance'] case {
+                                'paidMinor': final num paid,
+                                'dueMinor': final num due,
+                              }) ...[
+                                ListTile(
+                                  title: const Text('Credit sale balance'),
+                                  subtitle: Text(
+                                    'Collected ${MoneyUtils.format(paid.toInt())}'
+                                    '\nDue ${MoneyUtils.format(due.toInt())}',
+                                  ),
+                                ),
+                                if ((invoice['saleId'] ?? invoice['id'])
+                                    case final String id when due > 0)
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: CreditCollectionButton(
+                                      key: ValueKey(id),
+                                      scope: widget.scope,
+                                      saleId: id,
+                                      outstanding: due.toInt(),
+                                      onRecorded: _refreshHistory,
+                                    ),
+                                  ),
+                              ],
                               for (final line
                                   in (invoice['lines'] as List).cast<Map>())
                                 ListTile(
@@ -333,6 +787,52 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                                   'Tax ${MoneyUtils.format((invoice['taxMinor'] as num).toInt())}',
                                 ),
                               ),
+                              if (invoice['gst'] case final Map gst)
+                                ListTile(
+                                  title: const Text('GST tax invoice'),
+                                  subtitle: Text(
+                                    "${gst['placeOfSupply']} (${gst['stateCode']})"
+                                    "\n${gst['interstate'] == true ? 'IGST' : "CGST + ${gst['localTax']}"}",
+                                  ),
+                                ),
+                              if (invoice['gst'] case {'buyerGstin': String()}
+                                  when invoice['status'] == 'issued')
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _prepareGstPortal(invoice),
+                                    child: const Text('Prepare IRP request'),
+                                  ),
+                                ),
+                              if (invoice['gst'] case Map()
+                                  when invoice['status'] == 'issued')
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _prepareGstPortal(
+                                            invoice,
+                                            standaloneEway: true,
+                                          ),
+                                    child: const Text(
+                                      'Prepare e-way bill request',
+                                    ),
+                                  ),
+                                ),
+                              if (invoice['status'] == 'issued' &&
+                                  (invoice['creditNoteCount'] as num? ?? 0) > 0)
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _showCreditNotes(invoice),
+                                    child: const Text('View credit notes'),
+                                  ),
+                                ),
                               if (invoice['reference']
                                   case final String reference
                                   when reference.isNotEmpty)
@@ -411,6 +911,14 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                                     TextButton(
                                       onPressed: _busy
                                           ? null
+                                          : () => _issueTaxInvoice(invoice),
+                                      child: const Text(
+                                        'Issue GST tax invoice',
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _busy
+                                          ? null
                                           : () => _voidDraft(
                                               invoice['id'] as String,
                                             ),
@@ -421,6 +929,21 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                             ],
                           ),
                         ),
+                      if (history.lastOrNull?['id'] case final String cursor
+                          when !_endOfHistory && invoices.length == 100)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton(
+                            onPressed: _loadingEarlier
+                                ? null
+                                : () => _loadEarlier(cursor),
+                            child: Text(
+                              _loadingEarlier
+                                  ? 'Loading earlier invoices…'
+                                  : 'Load earlier invoices',
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -428,5 +951,90 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
             );
           },
         );
+  }
+}
+
+class _CreditNotesDialog extends StatefulWidget {
+  const _CreditNotesDialog({required this.load});
+
+  final Future<Map> Function(String? after) load;
+
+  @override
+  State<_CreditNotesDialog> createState() => _CreditNotesDialogState();
+}
+
+class _CreditNotesDialogState extends State<_CreditNotesDialog> {
+  final _notes = <Map>[];
+  String? _next;
+  bool _loading = true;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final page = await widget.load(_next);
+      if (!mounted) return;
+      setState(() {
+        _notes.addAll((page['notes'] as List).cast<Map>());
+        _next = page['next'] as String?;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Credit notes'),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final note in _notes)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(note['number'].toString()),
+                subtitle: Text(
+                  "${note['productName']} · ${MoneyUtils.format((note['amountMinor'] as num).toInt())}",
+                ),
+                trailing: IconButton(
+                  tooltip: 'Save credit note PDF',
+                  onPressed: () => Navigator.pop(context, note),
+                  icon: const Icon(Icons.download_outlined),
+                ),
+              ),
+            if (_loading) const LinearProgressIndicator(),
+            if (_failed) ...[
+              const Text('Could not load credit notes.'),
+              TextButton(onPressed: _load, child: const Text('Retry')),
+            ] else if (!_loading && _next != null)
+              TextButton(onPressed: _load, child: const Text('Load more')),
+            if (!_loading && !_failed && _notes.isEmpty)
+              const Text('No credit notes for this invoice.'),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
   }
 }

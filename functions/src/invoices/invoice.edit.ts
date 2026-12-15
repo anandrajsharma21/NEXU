@@ -2,6 +2,7 @@ import {FieldValue} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError} from "firebase-functions/v2/https";
 import {db} from "../core/firebase";
 import {validateId} from "../finance/finance.paths";
+import {recordInvoiceCorrection} from "./invoice.correction";
 
 export async function editInvoice(request: CallableRequest) {
   if (!request.auth || request.auth.token.email_verified !== true) {
@@ -11,8 +12,10 @@ export async function editInvoice(request: CallableRequest) {
   const data = request.data;
   if (!data || typeof data !== "object" || Array.isArray(data) ||
       Object.keys(data).some((key) => !["organizationId", "invoiceId",
-        "revision", "reference", "paymentTerms"].includes(key)) ||
+        "revision", "reference", "paymentTerms",
+        "correctionReason"].includes(key)) ||
       !Number.isSafeInteger(data.revision) || data.revision < 0 ||
+      data.revision >= Number.MAX_SAFE_INTEGER ||
       typeof data.reference !== "string" ||
       data.reference.trim().length > 120 ||
       typeof data.paymentTerms !== "string" ||
@@ -25,6 +28,15 @@ export async function editInvoice(request: CallableRequest) {
   const paymentTerms = data.paymentTerms.trim();
   const org = db.collection("organizations").doc(orgId);
   const invoice = org.collection("invoices").doc(invoiceId);
+  if (data.correctionReason !== undefined) {
+    if (typeof data.correctionReason !== "string" ||
+        !data.correctionReason.trim() ||
+        data.correctionReason.trim().length > 500) {
+      throw new HttpsError("invalid-argument", "Enter a correction reason.");
+    }
+    return recordInvoiceCorrection(invoice, orgId, uid, data.revision,
+      reference, paymentTerms, data.correctionReason.trim());
+  }
   return db.runTransaction(async (tx) => {
     const [organization, member, draft] = await tx.getAll(
       org, org.collection("members").doc(uid), invoice);

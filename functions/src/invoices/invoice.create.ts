@@ -18,7 +18,9 @@ export async function createInvoice(request: CallableRequest) {
   const id = validateId(d.saleId);
   const org = db.collection("organizations").doc(orgId);
   const sale = org.collection("sales").doc(id);
-  const invoice = org.collection("invoices").doc(id);
+  const invoices = org.collection("invoices");
+  const invoice = invoices.doc(id);
+  const replacement = invoices.doc();
   return db.runTransaction(async (tx) => {
     const [o, m, s, i] = await tx.getAll(
       org, org.collection("members").doc(uid), sale, invoice);
@@ -33,11 +35,28 @@ export async function createInvoice(request: CallableRequest) {
         s.get("status") !== "completed" || s.get("hasReturns") === true) {
       throw new HttpsError("failed-precondition", "Sale unavailable.");
     }
-    if (i.exists) {
-      if (i.get("status") === "void") {
-        throw new HttpsError("failed-precondition", "Invoice was voided.");
+    const linkedId = s.get("invoiceId");
+    if (linkedId != null) {
+      const linked = linkedId === id ? i :
+        await tx.get(invoices.doc(validateId(linkedId)));
+      if (linked.get("organizationId") !== orgId ||
+          linked.get("saleId") !== id ||
+          !["draft", "issued"].includes(linked.get("status"))) {
+        throw new HttpsError("failed-precondition", "Invoice link invalid.");
       }
-      return {success: true, id};
+      return {success: true, id: linked.id};
+    }
+    if (i.exists && (i.get("organizationId") !== orgId ||
+        i.get("saleId") !== id || i.get("status") !== "void")) {
+      throw new HttpsError("failed-precondition", "Invoice history invalid.");
+    }
+    const priorId = s.get("lastVoidInvoiceId");
+    const prior = priorId == null || priorId === id ? i :
+      await tx.get(invoices.doc(validateId(priorId)));
+    if ((priorId != null || i.exists) &&
+        (prior.get("organizationId") !== orgId ||
+          prior.get("saleId") !== id || prior.get("status") !== "void")) {
+      throw new HttpsError("failed-precondition", "Void draft unavailable.");
     }
     const counter = org.collection("invoiceCounters").doc("draft");
     const sequence = await tx.get(counter);
@@ -56,10 +75,13 @@ export async function createInvoice(request: CallableRequest) {
       totalMinor: s.get("totalMinor"),
     }];
     tx.set(counter, {lastNumber: next});
-    tx.create(invoice, {...snapshot,
+    const target = i.exists ? replacement : invoice;
+    tx.create(target, {...snapshot,
       draftNumber: "DRAFT-" + String(next).padStart(6, "0"), saleId: id, lines,
+      ...(prior.exists ? {replacesDraftId: prior.id,
+        replacesDraftNumber: prior.get("draftNumber") ?? prior.id} : {}),
       createdBy: uid, createdAt: FieldValue.serverTimestamp()});
-    tx.update(sale, {invoiceId: id});
-    return {success: true, id};
+    tx.update(sale, {invoiceId: target.id});
+    return {success: true, id: target.id};
   });
 }
