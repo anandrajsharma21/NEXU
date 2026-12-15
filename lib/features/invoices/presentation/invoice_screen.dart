@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/security/app_permission.dart';
 import '../../../core/services/firebase_callable_client.dart';
 import '../../../core/utils/india_business_time.dart';
+import '../../../core/widgets/app_date_range_picker.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../finance/domain/utils/money_utils.dart';
 import '../../inventory/data/inventory_repository.dart';
@@ -308,10 +309,15 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
     Gstr1Section? section,
   }) async {
     final today = IndiaBusinessTime.calendarTime(DateTime.now());
-    final period = await showDateRangePicker(
+    final lastDate = DateTime(today.year, today.month, today.day);
+    final period = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(2017, 7),
-      lastDate: DateTime(today.year, today.month, today.day),
+      lastDate: lastDate,
+      initialDateRange: DateTimeRange(
+        start: DateTime(today.year, today.month),
+        end: lastDate,
+      ),
       helpText: section == null
           ? 'GST register period'
           : 'GSTR-1 reporting period',
