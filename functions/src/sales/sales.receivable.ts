@@ -5,6 +5,7 @@ import {FinancePaths, validateId} from "../finance/finance.paths";
 import {calculateBalance} from "../finance/finance.balance";
 import {financeActor, runOperation} from "../finance/finance.operations";
 import {inventoryKey} from "../inventory/inventory.validation";
+import {creditSaleBalance} from "./sales.creditBalance";
 
 function collectionId(uid: string, requestId: string) {
   return "collection-" + inventoryKey([uid, requestId]);
@@ -90,12 +91,8 @@ export async function collectReceivable(request: CallableRequest) {
         s.get("paymentMethod") !== "credit") {
       throw new HttpsError("failed-precondition", "Credit sale unavailable.");
     }
-    const original = s.get("totalMinor");
-    const paid = s.get("receivablePaidMinor") ?? 0;
-    const outstanding = s.get("receivableOutstandingMinor") ?? original;
-    if (![original, paid, outstanding].every(Number.isSafeInteger) ||
-        paid < 0 || outstanding < 0 || paid + outstanding !== original ||
-        d.amountMinor > outstanding) {
+    const receivable = creditSaleBalance(s.data()!);
+    if (!receivable || d.amountMinor > receivable.due) {
       throw new HttpsError("failed-precondition",
         "Invalid outstanding amount.");
     }
@@ -107,7 +104,7 @@ export async function collectReceivable(request: CallableRequest) {
     const balance = calculateBalance({type: "income",
       amountMinor: d.amountMinor,
       sourceBalanceMinor: a.get("currentBalanceMinor")});
-    const remaining = outstanding - d.amountMinor;
+    const remaining = receivable.due - d.amountMinor;
     const now = FieldValue.serverTimestamp();
     tx.update(account, {currentBalanceMinor: balance.sourceBalanceMinor,
       updatedAt: now});
@@ -119,8 +116,8 @@ export async function collectReceivable(request: CallableRequest) {
       sourceModule: "salesCollection",
       sourceId: saleId, fingerprint, createdBy: uid,
       createdAt: now, updatedAt: now});
-    tx.update(sale, {receivableOriginalMinor: original,
-      receivablePaidMinor: paid + d.amountMinor,
+    tx.update(sale, {receivableOriginalMinor: receivable.total,
+      receivablePaidMinor: receivable.paid + d.amountMinor,
       receivableOutstandingMinor: remaining,
       receivableStatus: remaining === 0 ? "settled" : "partial",
       financeStatus: remaining === 0 ? "posted" : "partiallyPosted",

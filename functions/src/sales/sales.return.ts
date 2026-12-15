@@ -6,6 +6,8 @@ import {inventoryKey} from "../inventory/inventory.validation";
 import {calculateStock} from "../inventory/inventory.balance";
 import {catalogueProduct} from "../inventory/inventory.catalogue";
 import {returnEntitlement} from "./sales.returnTotals";
+import {creditGstLine} from "../invoices/invoice.gst";
+import {creditSaleBalance} from "./sales.creditBalance";
 
 export async function returnSale(request: CallableRequest) {
   if (!request.auth || request.auth.token.email_verified !== true) {
@@ -48,11 +50,12 @@ export async function returnSale(request: CallableRequest) {
       }
       return {success: true, id};
     }
+    const credit = s.get("paymentMethod") === "credit";
+    const status = s.get("financeStatus");
     if (!s.exists || s.get("organizationId") !== orgId ||
         s.get("status") !== "completed" ||
-        !["unposted", "posted", "notRequired"].includes(
-          s.get("financeStatus")) ||
-        s.get("paymentMethod") === "credit") {
+        !(["unposted", "posted", "notRequired"].includes(status) ||
+          (credit && status === "partiallyPosted"))) {
       throw new HttpsError("failed-precondition", "Sale not eligible.");
     }
     const lines = s.get("schemaVersion") === 2 ? s.get("lines") : [s.data()];
@@ -65,12 +68,20 @@ export async function returnSale(request: CallableRequest) {
     const returned = t.exists ? t.get("quantity") : 0;
     const amountMinor = returnEntitlement(line.totalMinor, line.quantity,
       returned, d.quantity);
+    const balance = credit ? creditSaleBalance(s.data()!) : null;
+    if (credit &&
+        (!balance || amountMinor > balance.total - balance.returned)) {
+      throw new HttpsError("failed-precondition", "Invalid credit balance.");
+    }
+    const appliedMinor = balance ? Math.min(amountMinor, balance.due) : 0;
+    const refundMinor = amountMinor - appliedMinor;
+    const remaining = balance ? balance.due - appliedMinor : 0;
     const invoiceId = s.get("invoiceId");
     let creditNoteNumber: string | null = null;
     if (invoiceId != null) {
-      const invoice = org.collection("invoices").doc(saleId);
+      const invoice = org.collection("invoices").doc(validateId(invoiceId));
       const issued = await tx.get(invoice);
-      if (invoiceId !== saleId || issued.get("organizationId") !== orgId ||
+      if (issued.get("organizationId") !== orgId ||
           issued.get("saleId") !== saleId ||
           issued.get("status") !== "issued" ||
           typeof issued.get("invoiceNumber") !== "string") {
@@ -84,12 +95,40 @@ export async function returnSale(request: CallableRequest) {
           creditedMinor > issued.get("totalMinor")) {
         throw new HttpsError("failed-precondition", "Credit exceeds invoice.");
       }
-      creditNoteNumber = "CN/" + issued.get("invoiceNumber") + "/" + count;
+      const gst = issued.get("gst");
+      const creditTax = gst ? creditGstLine(gst, productId, line.quantity,
+        returned, d.quantity, amountMinor) : null;
+      if (creditTax) {
+        const local = new Date(Date.now() + 330 * 60000);
+        const year = local.getUTCFullYear() - (local.getUTCMonth() < 3 ? 1 : 0);
+        const series = org.collection("invoiceCounters").doc("credit-" + year);
+        const counter = await tx.get(series);
+        const previous = counter.exists ? counter.get("lastNumber") : 0;
+        if (!Number.isSafeInteger(previous) || previous < 0 ||
+            previous >= 99999999) {
+          throw new HttpsError("failed-precondition", "Credit series full.");
+        }
+        creditNoteNumber = "CN/" + year + "/" + String(previous + 1)
+          .padStart(8, "0");
+        tx.set(series, {lastNumber: previous + 1});
+        tx.create(org.collection("outwardGstDocuments").doc("C-" + id), {
+          organizationId: orgId, type: "Credit note", number: creditNoteNumber,
+          originalNumber: issued.get("invoiceNumber"),
+          date: FieldValue.serverTimestamp(), sellerGstin: gst.sellerGstin,
+          buyerGstin: gst.buyerGstin, stateCode: gst.stateCode,
+          localTax: gst.localTax, lines: [{...creditTax, quantity: d.quantity,
+            totalMinor: amountMinor}],
+        });
+      } else {
+        creditNoteNumber = "CN/" + issued.get("invoiceNumber") + "/" + count;
+      }
       tx.update(invoice, {creditNoteCount: count, creditedMinor});
       tx.create(invoice.collection("creditNotes").doc(id), {
         organizationId: orgId, invoiceId, saleId, returnId: id, productId,
         number: creditNoteNumber, quantity: d.quantity, amountMinor,
         currency: "INR", reason: d.reason.trim(), createdBy: uid,
+        ...(creditTax ? {gst: creditTax} : {}),
+        productName: line.productName ?? productId,
         createdAt: FieldValue.serverTimestamp(),
       });
     }
@@ -103,7 +142,17 @@ export async function returnSale(request: CallableRequest) {
     }
     const now = FieldValue.serverTimestamp();
     tx.set(tally, {quantity: returned + d.quantity});
-    tx.update(sale, {hasReturns: true});
+    tx.update(sale, {hasReturns: true, ...(balance ? {
+      receivableOriginalMinor: balance.total,
+      receivableReturnedMinor: balance.returned + amountMinor,
+      receivableRefundMinor: balance.refunds + refundMinor,
+      receivableOutstandingMinor: remaining,
+      receivableStatus: remaining === 0 ? "settled" :
+        balance.paid > 0 ? "partial" : "outstanding",
+      financeStatus: remaining === 0 ? "posted" :
+        balance.paid > 0 ? "partiallyPosted" : "unposted",
+      updatedAt: now,
+    } : {})});
     tx.update(product, {stockQuantity: after, version: version + 1,
       updatedAt: now});
     tx.set(org.collection("productCatalogue").doc(productId),
@@ -111,7 +160,9 @@ export async function returnSale(request: CallableRequest) {
         version: version + 1}));
     tx.create(receipt, {organizationId: orgId, saleId, productId,
       ...(creditNoteNumber ? {invoiceId, creditNoteNumber} : {}),
-      quantity: d.quantity, amountMinor, refundStatus: "pending",
+      quantity: d.quantity, amountMinor,
+      ...(credit ? {receivableAppliedMinor: appliedMinor, refundMinor} : {}),
+      refundStatus: credit && refundMinor === 0 ? "notRequired" : "pending",
       reason: d.reason.trim(), fingerprint, createdBy: uid, createdAt: now});
     tx.create(org.collection("stock_movements").doc("return_" + id),
       {organizationId: orgId, productId, type: "stockIn",

@@ -18,9 +18,14 @@ final creditCollectionAttemptsProvider = FutureProvider.autoDispose
     );
 
 class CreditCollectionRecovery extends ConsumerStatefulWidget {
-  const CreditCollectionRecovery({super.key, required this.scope});
+  const CreditCollectionRecovery({
+    super.key,
+    required this.scope,
+    this.onRecorded,
+  });
 
   final InventoryScope scope;
+  final VoidCallback? onRecorded;
 
   @override
   ConsumerState<CreditCollectionRecovery> createState() =>
@@ -59,6 +64,7 @@ class _CreditCollectionRecoveryState
               ? 'Customer payment already recorded. Check the sales history.'
               : 'Unrecorded payment attempt closed.',
         );
+        if (recorded) widget.onRecorded?.call();
       }
     } catch (_) {
       if (mounted) {
@@ -114,10 +120,12 @@ class CreditCollectionButton extends ConsumerStatefulWidget {
     required this.scope,
     required this.saleId,
     required this.outstanding,
+    this.onRecorded,
   });
   final InventoryScope scope;
   final String saleId;
   final int outstanding;
+  final VoidCallback? onRecorded;
 
   @override
   ConsumerState<CreditCollectionButton> createState() =>
@@ -236,6 +244,7 @@ class _CreditCollectionButtonState extends ConsumerState<CreditCollectionButton>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Customer payment recorded.')),
         );
+        widget.onRecorded?.call();
       }
     } catch (_) {
       if (mounted) {

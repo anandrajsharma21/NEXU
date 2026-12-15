@@ -40,9 +40,10 @@ export async function confirmRefund(request: CallableRequest) {
       }
       return {success: true, id};
     }
+    const amount = r.get("refundMinor") ?? r.get("amountMinor");
     if (r.get("refundStatus") !== "pending" ||
-        !Number.isSafeInteger(r.get("amountMinor")) ||
-        r.get("amountMinor") < 0) {
+        !Number.isSafeInteger(amount) || amount < 0 ||
+        (r.get("refundMinor") !== undefined && amount === 0)) {
       throw new HttpsError("failed-precondition", "Refund unavailable.");
     }
     tx.update(receipt, {refundStatus: "externallyConfirmed",

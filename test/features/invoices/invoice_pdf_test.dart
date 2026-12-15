@@ -6,6 +6,26 @@ import 'package:nexu/features/invoices/domain/invoice_pdf.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('exports a separate commercial correction addendum', () async {
+    final stamp = DateTime.utc(2026, 12, 14).millisecondsSinceEpoch;
+    final bytes = await buildInvoiceCorrectionPdf(
+      {
+        'status': 'issued',
+        'invoiceNumber': 'T/2026/00000001',
+        'issuedAt': stamp,
+        'sellerName': 'Supplier',
+        'buyerName': 'Buyer',
+      },
+      {
+        'revision': 1,
+        'createdAt': stamp,
+        'reference': 'Correct PO',
+        'paymentTerms': 'Within 10 days',
+        'reason': 'Correct buyer reference',
+      },
+    );
+    expect(latin1.decode(bytes), startsWith('%PDF-'));
+  });
   test('exports a multi-page issued invoice with all product lines', () async {
     final invoice = {
       'invoiceNumber': '2026/00000001',

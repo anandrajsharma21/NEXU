@@ -46,10 +46,13 @@ export async function outstandingBalances(request: CallableRequest) {
       }));
       return BigInt(checked(result.data().total));
     };
-    const [billed, collected, purchased, returned, paid, due, refunded] =
+    const [billed, collected, credits, cashRefunds, purchased, returned,
+      paid, due, refunded] =
       await Promise.all([
         sum(credit, "totalMinor"),
         sum(credit, "receivablePaidMinor"),
+        sum(credit, "receivableReturnedMinor"),
+        sum(credit, "receivableRefundMinor"),
         sum(purchases, "totalMinor"),
         sum(purchases, "returnedMinor"),
         sum(purchases, "paidMinor"),
@@ -59,7 +62,7 @@ export async function outstandingBalances(request: CallableRequest) {
     // Purchased goods net of returns plus refunds due or collected minus paid.
     // This also reads older receipts whose outstanding amount was derived.
     return {
-      receivablesMinor: checked(billed - collected),
+      receivablesMinor: checked(billed - collected - credits + cashRefunds),
       payablesMinor: checked(purchased - returned + due + refunded - paid),
       supplierRefundsDueMinor: checked(due),
     };

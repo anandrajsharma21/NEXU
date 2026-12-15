@@ -14,3 +14,5 @@ Functions are exported by the [TypeScript entry point](../functions/src/index.ts
 | Workforce | `employeeRoster`, `employeeUpdate` |
 
 Use integer minor units and INR for current finance and journal workflows. For mutations that accept an operation ID, reuse that ID and the same normalized request when retrying an uncertain outcome. For edits that take a revision, send the latest observed revision. Consult the [handler tests](../functions/test/) for exact request and response fields, permissions and replay behavior.
+
+`invoiceList` supports GST register export and read-only GSTR-2B purchase matching. `invoiceEdit` records an issued invoice's commercial correction when the request includes `correctionReason`. The correction has its own revision and preserves the issued invoice and its tax snapshot.

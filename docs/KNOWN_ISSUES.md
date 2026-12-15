@@ -1,6 +1,6 @@
 # Known issues
 
-- GST-compliant reporting and documents are incomplete. Confirm any tax treatment before issuing documents for business use.
+- GST workflows support domestic taxable goods. Portal submission, acknowledgments, statutory invoice amendments, GST return filing and ITC eligibility decisions remain open.
 - The accounting reports cover the supported manual journals and operational reports. Full reconciliation across modules, period closing and automated general-ledger postings remain open.
 - Payroll records are a register. Payroll disbursement and finance reconciliation remain open.
 - Workspace archival, account deletion and a full workspace backup and restore remain open.

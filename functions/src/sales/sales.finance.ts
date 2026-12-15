@@ -67,7 +67,8 @@ export async function postSalesFinance(request: CallableRequest) {
         !["cash", "bank", "upi", "wallet"].includes(a.get("type"))) {
       throw new HttpsError("failed-precondition", "Account unavailable.");
     }
-    const amountMinor = s.get(refund ? "amountMinor" : "totalMinor");
+    const amountMinor = refund ? s.get("refundMinor") ?? s.get("amountMinor") :
+      s.get("totalMinor");
     if (amountMinor === 0) {
       tx.update(source, {financeStatus: "notRequired",
         financePostedBy: uid, financePostedAt: FieldValue.serverTimestamp()});
