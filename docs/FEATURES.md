@@ -7,7 +7,7 @@
 | Directory and inventory | Customers, suppliers, products, categories, warehouse stock, transfers and movement history |
 | Sales and purchasing | Sales, returns, collections, orders, receipts, payments and supplier refunds |
 | Invoices and credit notes | Draft creation and replacement, issuance, PDF export, credit-sale returns and separate commercial correction addenda |
-| GST preparation | Outward register and return review exports, GSTR-2B purchase matching, and JSON request preparation for IRP and road e-way bills |
+| GST preparation | Outward register and return review exports, GSTR-1 Offline Tool CSVs for B2B, B2CL and registered credit notes, GSTR-2B purchase matching, and JSON request preparation for IRP and road e-way bills |
 | Finance and accounting | Accounts, transactions, expenses, budgets, manual journals, reversals and a trial balance |
 | Reports | Monthly activity, CSV export, current outstanding balances and manual cash-flow statement |
 | Workforce | Employee profiles, attendance and a role-restricted monthly payroll register |
