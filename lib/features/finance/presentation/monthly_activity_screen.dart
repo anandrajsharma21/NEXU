@@ -19,7 +19,10 @@ final outstandingBalancesProvider = FutureProvider.autoDispose
       }
       final result = await ref.watch(monthlyFinanceClientProvider).call(
         'financeOutstandingBalances',
-        {'organizationId': scope.organizationId},
+        {
+          'organizationId': scope.organizationId,
+          'includeLedgerReconciliation': true,
+        },
       ) as Map;
       return {
         for (final key in [
@@ -28,6 +31,13 @@ final outstandingBalancesProvider = FutureProvider.autoDispose
           'supplierRefundsDueMinor',
         ])
           key: (result[key] as num).toInt(),
+        for (final key in [
+          'ledgerReceivablesMinor',
+          'ledgerPayablesMinor',
+          'receivablesDifferenceMinor',
+          'payablesDifferenceMinor',
+        ])
+          if (result[key] case final num amount) key: amount.toInt(),
       };
     });
 
@@ -353,6 +363,22 @@ class _OutstandingBalances extends ConsumerWidget {
                   title: Text(label),
                   subtitle: Text(MoneyUtils.format(balances[key]!)),
                 ),
+              if (balances.containsKey('ledgerReceivablesMinor'))
+                const AppSectionHeader(
+                  title: 'General ledger reconciliation',
+                  subtitle: 'Differences are operational balances minus ledger balances. Compare the related entries before posting an adjustment.',
+                ),
+              for (final (label, key) in [
+                ('Receivables in the ledger', 'ledgerReceivablesMinor'),
+                ('Receivables difference', 'receivablesDifferenceMinor'),
+                ('Payables in the ledger', 'ledgerPayablesMinor'),
+                ('Payables difference', 'payablesDifferenceMinor'),
+              ])
+                if (balances[key] case final amount?)
+                  ListTile(
+                    title: Text(label),
+                    subtitle: Text(MoneyUtils.format(amount)),
+                  ),
               TextButton.icon(
                 icon: const Icon(Icons.refresh),
                 onPressed: () => ref.invalidate(provider),

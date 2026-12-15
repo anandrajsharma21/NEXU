@@ -12,6 +12,7 @@ import '../../../core/security/app_permission.dart';
 import '../../workspace/presentation/providers/workspace_provider.dart';
 
 import '../../workspace/presentation/widgets/workspace_invitation_button.dart';
+import '../../workspace/presentation/widgets/workspace_export_card.dart';
 import 'widgets/account_profile_card.dart';
 import 'widgets/logout_button.dart';
 import 'widgets/subscription_card.dart';
@@ -170,6 +171,7 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
 
+                  const WorkspaceExportCard(),
                   const SizedBox(height: 24),
 
                   Consumer(

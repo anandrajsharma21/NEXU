@@ -43,6 +43,12 @@ test("operational balances include legacy credits and exclude orders and cancell
     })) batch.set(org.collection("purchases").doc(id), {organizationId, ...data});
     batch.set(other.collection("sales").doc("foreign"), {organizationId: other.id,
       status: "completed", paymentMethod: "credit", totalMinor: 10000});
+    batch.set(org.collection("journalBalances").doc("receivable"),
+      {debitMinor: 1100, creditMinor: 200});
+    batch.set(org.collection("journalBalances").doc("payable"),
+      {debitMinor: 200, creditMinor: 100});
+    batch.set(other.collection("journalBalances").doc("receivable"),
+      {debitMinor: 20000, creditMinor: 0});
     await batch.commit();
     await assert.rejects(outstandingBalances(request("manager")), {code: "permission-denied"});
     await assert.rejects(outstandingBalances(request("outside")), {code: "permission-denied"});
@@ -50,6 +56,17 @@ test("operational balances include legacy credits and exclude orders and cancell
       receivablesMinor: 750,
       payablesMinor: 700,
       supplierRefundsDueMinor: 200,
+    });
+    const reconcile = request("owner");
+    reconcile.data.includeLedgerReconciliation = true;
+    assert.deepEqual(await outstandingBalances(reconcile), {
+      receivablesMinor: 750,
+      payablesMinor: 700,
+      supplierRefundsDueMinor: 200,
+      ledgerReceivablesMinor: 900,
+      ledgerPayablesMinor: -100,
+      receivablesDifferenceMinor: -150,
+      payablesDifferenceMinor: 800,
     });
   } finally {
     await db.recursiveDelete(org);

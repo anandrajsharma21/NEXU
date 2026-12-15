@@ -51,6 +51,10 @@ void main() {
                 'receivablesMinor': 12500,
                 'payablesMinor': 50000,
                 'supplierRefundsDueMinor': 2000,
+                'ledgerReceivablesMinor': 14500,
+                'ledgerPayablesMinor': 50000,
+                'receivablesDifferenceMinor': -2000,
+                'payablesDifferenceMinor': 0,
               },
             ),
           ],
@@ -65,11 +69,15 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.widgetWithText(ListTile, MoneyUtils.format(50000)),
+        find.widgetWithText(ListTile, 'Supplier payables'),
         findsOneWidget,
       );
       expect(
         find.widgetWithText(ListTile, 'Supplier refunds due'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(ListTile, MoneyUtils.format(-2000)),
         findsOneWidget,
       );
     },
