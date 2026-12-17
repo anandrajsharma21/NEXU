@@ -81,13 +81,22 @@ class _CustomerListState extends ConsumerState<_CustomerList> {
                   onSelected: (_) => setState(() => filter = status)),
             ]),
             const SizedBox(height: 12),
+            if (state.asData?.value.skipped case final count? when count > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  count == 1
+                      ? 'One customer record could not be read.'
+                      : '$count customer records could not be read.',
+                ),
+              ),
             state.when(
               skipLoadingOnRefresh: false,
               loading: () => const LinearProgressIndicator(),
               error: (_, _) => AppErrorState(title: 'Customers unavailable',
                   onRetry: () => ref.invalidate(customersProvider(scope))),
-              data: (items) {
-                final visible = items.where((c) =>
+              data: (records) {
+                final visible = records.items.where((c) =>
                   (filter == 'all' || c.isArchived == (filter == 'archived')) &&
                   [c.name, c.contactPerson, c.email, c.phone, c.gstin].whereType<String>()
                     .any((v) => v.toLowerCase().contains(query))).toList();
@@ -311,7 +320,7 @@ class _CustomerProfile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final allowed = ref.watch(customerScopeProvider) == scope;
     final items = allowed
-        ? ref.watch(customersProvider(scope)).asData?.value
+        ? ref.watch(customersProvider(scope)).asData?.value.items
         : null;
     Customer? selected;
     for (final customer in items ?? const <Customer>[]) {

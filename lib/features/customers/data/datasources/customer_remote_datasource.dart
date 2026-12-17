@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../../core/database/directory_records.dart';
 import '../../../../core/services/firebase_callable_client.dart';
 import '../../domain/models/customer.dart';
 import '../../domain/repositories/customer_repository.dart';
@@ -28,7 +29,7 @@ class CustomerRemoteDataSource {
     }
   }
 
-  Stream<List<Customer>> watchCustomers(CustomerScope scope, int limit) async* {
+  Stream<DirectoryRecords<Customer>> watchCustomers(CustomerScope scope, int limit) async* {
     _checkScope(scope);
     if (limit < 1 || limit > 500) throw ArgumentError('Invalid customer limit.');
     final query = firestore.collection('organizations')
@@ -38,16 +39,14 @@ class CustomerRemoteDataSource {
       _checkScope(scope);
       // Do not expose cached tenant records before server authorization.
       if (snapshot.metadata.isFromCache) {
-        yield const <Customer>[];
+        yield const DirectoryRecords<Customer>.empty();
         continue;
       }
-      yield List<Customer>.unmodifiable(snapshot.docs.map((doc) {
-        final customer = Customer.fromFirestore(doc);
-        if (customer.organizationId != scope.organizationId) {
-          throw StateError('Customer workspace mismatch.');
-        }
-        return customer;
-      }));
+      yield DirectoryRecords<Customer>.decode(
+        snapshot.docs.map((doc) => (id: doc.id, data: doc.data())),
+        organizationId: scope.organizationId,
+        parse: Customer.fromMap,
+      );
     }
   }
 

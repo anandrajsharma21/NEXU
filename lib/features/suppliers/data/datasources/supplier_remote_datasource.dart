@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../../core/database/directory_records.dart';
 import '../../../../core/services/firebase_callable_client.dart';
 import '../../domain/models/supplier.dart';
 import '../../domain/repositories/supplier_repository.dart';
@@ -28,7 +29,7 @@ class SupplierRemoteDataSource {
     }
   }
 
-  Stream<List<Supplier>> watchSuppliers(SupplierScope scope, int limit) async* {
+  Stream<DirectoryRecords<Supplier>> watchSuppliers(SupplierScope scope, int limit) async* {
     _checkScope(scope);
     if (limit < 1 || limit > 500) throw ArgumentError('Invalid supplier limit.');
     final query = firestore.collection('organizations')
@@ -38,16 +39,14 @@ class SupplierRemoteDataSource {
       _checkScope(scope);
       // Do not expose cached tenant records before server authorization.
       if (snapshot.metadata.isFromCache) {
-        yield const <Supplier>[];
+        yield const DirectoryRecords<Supplier>.empty();
         continue;
       }
-      yield List<Supplier>.unmodifiable(snapshot.docs.map((doc) {
-        final supplier = Supplier.fromFirestore(doc);
-        if (supplier.organizationId != scope.organizationId) {
-          throw StateError('Supplier workspace mismatch.');
-        }
-        return supplier;
-      }));
+      yield DirectoryRecords<Supplier>.decode(
+        snapshot.docs.map((doc) => (id: doc.id, data: doc.data())),
+        organizationId: scope.organizationId,
+        parse: Supplier.fromMap,
+      );
     }
   }
 

@@ -81,13 +81,22 @@ class _SupplierListState extends ConsumerState<_SupplierList> {
                   onSelected: (_) => setState(() => filter = status)),
             ]),
             const SizedBox(height: 12),
+            if (state.asData?.value.skipped case final count? when count > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  count == 1
+                      ? 'One supplier record could not be read.'
+                      : '$count supplier records could not be read.',
+                ),
+              ),
             state.when(
               skipLoadingOnRefresh: false,
               loading: () => const LinearProgressIndicator(),
               error: (_, _) => AppErrorState(title: 'Suppliers unavailable',
                   onRetry: () => ref.invalidate(suppliersProvider(scope))),
-              data: (items) {
-                final visible = items.where((c) =>
+              data: (records) {
+                final visible = records.items.where((c) =>
                   (filter == 'all' || c.isArchived == (filter == 'archived')) &&
                   [c.name, c.contactPerson, c.email, c.phone, c.gstin].whereType<String>()
                     .any((v) => v.toLowerCase().contains(query))).toList();
@@ -311,7 +320,7 @@ class _SupplierProfile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final allowed = ref.watch(supplierScopeProvider) == scope;
     final items = allowed
-        ? ref.watch(suppliersProvider(scope)).asData?.value
+        ? ref.watch(suppliersProvider(scope)).asData?.value.items
         : null;
     Supplier? selected;
     for (final supplier in items ?? const <Supplier>[]) {

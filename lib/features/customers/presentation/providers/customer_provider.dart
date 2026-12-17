@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/database/directory_records.dart';
 import '../../../../core/security/app_permission.dart';
 import '../../../../core/services/firebase_callable_client.dart';
 import '../../../../core/services/firebase_environment.dart';
@@ -25,9 +26,9 @@ final customerScopeProvider = Provider.autoDispose<CustomerScope?>((ref) {
 });
 
 final customersProvider =
-    StreamProvider.autoDispose.family<List<Customer>, CustomerScope>((ref, scope) {
+    StreamProvider.autoDispose.family<DirectoryRecords<Customer>, CustomerScope>((ref, scope) {
   if (ref.watch(customerScopeProvider) != scope) {
-    return Stream.value(const <Customer>[]);
+    return Stream.value(const DirectoryRecords<Customer>.empty());
   }
   return ref.watch(customerRepositoryProvider).watchCustomers(scope);
 });
