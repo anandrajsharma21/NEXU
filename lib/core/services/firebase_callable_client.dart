@@ -8,25 +8,31 @@ import 'firebase_environment.dart';
 
 class FirebaseCallableClient {
   Future<Object?> call(String name, Map<String, Object?> data) async {
-    if (!FirebaseEnvironment.windows) {
+    if (!FirebaseEnvironment.usesHttpCallable) {
       final result = await FirebaseEnvironment.functions
           .httpsCallable(name)
           .call(data);
       return result.data;
     }
 
-    // FlutterFire does not register a Windows Functions plugin. Use the
-    // Firebase callable wire protocol with the signed-in user's ID token.
+    // Windows lacks a Functions plugin. The Android SDK rejects the demo API
+    // key before sending requests to the emulator. Use the authenticated
+    // Firebase callable protocol in both cases.
     final token = await FirebaseEnvironment.auth.currentUser?.getIdToken();
     if (token == null) {
-      throw FirebaseFunctionsException(code: 'unauthenticated', message: 'Sign in to continue.');
+      throw FirebaseFunctionsException(
+        code: 'unauthenticated',
+        message: 'Sign in to continue.',
+      );
     }
     final project = FirebaseEnvironment.app.options.projectId;
     const region = FirebaseEnvironment.functionRegion;
     final uri = FirebaseEnvironment.emulator
         ? Uri(
-            scheme: 'http', host: FirebaseEnvironment.emulatorHost,
-            port: FirebaseEnvironment.functionsPort, path: '/$project/$region/$name',
+            scheme: 'http',
+            host: FirebaseEnvironment.emulatorHost,
+            port: FirebaseEnvironment.functionsPort,
+            path: '/$project/$region/$name',
           )
         : Uri.https('$region-$project.cloudfunctions.net', '/$name');
     final client = http.Client();
@@ -38,7 +44,9 @@ class FirebaseCallableClient {
           'Authorization': 'Bearer $token',
         })
         ..body = jsonEncode({'data': data});
-      final response = await client.send(request).then(http.Response.fromStream)
+      final response = await client
+          .send(request)
+          .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 65));
       final body = jsonDecode(response.body);
       final error = body is Map ? body['error'] : null;
@@ -46,21 +54,38 @@ class FirebaseCallableClient {
         final status = error['status'];
         final message = error['message'];
         throw FirebaseFunctionsException(
-          code: status is String ? status.toLowerCase().replaceAll('_', '-') : 'internal',
-          message: message is String ? message : 'Unable to complete the operation.',
+          code: status is String
+              ? status.toLowerCase().replaceAll('_', '-')
+              : 'internal',
+          message: message is String
+              ? message
+              : 'Unable to complete the operation.',
         );
       }
-      if (response.statusCode != 200 || body is! Map ||
+      if (response.statusCode != 200 ||
+          body is! Map ||
           !body.containsKey('result')) {
-        throw FirebaseFunctionsException(code: 'unavailable', message: 'Confirmation is unavailable.');
+        throw FirebaseFunctionsException(
+          code: 'unavailable',
+          message: 'Confirmation is unavailable.',
+        );
       }
       return body['result'];
     } on FormatException {
-      throw FirebaseFunctionsException(code: 'unavailable', message: 'Confirmation is unavailable.');
+      throw FirebaseFunctionsException(
+        code: 'unavailable',
+        message: 'Confirmation is unavailable.',
+      );
     } on http.ClientException {
-      throw FirebaseFunctionsException(code: 'unavailable', message: 'Confirmation is unavailable.');
+      throw FirebaseFunctionsException(
+        code: 'unavailable',
+        message: 'Confirmation is unavailable.',
+      );
     } on TimeoutException {
-      throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'Confirmation timed out.');
+      throw FirebaseFunctionsException(
+        code: 'deadline-exceeded',
+        message: 'Confirmation timed out.',
+      );
     } finally {
       client.close();
     }
