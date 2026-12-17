@@ -9,7 +9,7 @@
 | Invoices and credit notes | Draft creation and replacement, issuance, PDF export, credit-sale returns and separate commercial correction addenda |
 | GST preparation | Outward register, GSTR-1 Offline Tool CSVs for B2B, B2CL, B2CS, domestic credit notes, HSN and recorded issued documents, GSTR-3B outward reconciliation, GSTR-2B purchase matching and ITC follow-up, and JSON request preparation for IRP and road e-way bills |
 | Finance and accounting | Accounts, transactions, expenses, budgets, manual journals, reversals and a trial balance |
-| Reports | Monthly activity, current outstanding balances, receivables and payables reconciliation, and manual cash-flow statement |
+| Reports | Monthly activity, current outstanding balances, receivables and payables reconciliation, CSV downloads for activity and balances, and manual cash-flow statement |
 | Workforce | Employee profiles, attendance and a role-restricted monthly payroll register |
 | Dashboard and settings | Workspace dashboard, profile settings, and light, dark and system appearance |
 | Subscriptions | Read-only plans and feature grants. Live billing remains disabled. |

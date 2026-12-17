@@ -35,10 +35,17 @@ void main() {
     (tester) async {
       const scope = (organizationId: 'workspace', userId: 'owner');
       final month = IndiaBusinessTime.calendarTime(DateTime.now());
+      String? filename;
+      String? downloaded;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             financeScopeProvider.overrideWithValue(scope),
+            reportFileSaverProvider.overrideWithValue((name, csv) async {
+              filename = name;
+              downloaded = csv;
+              return null;
+            }),
             monthlyActivityProvider((
               scope: scope,
               year: month.year,
@@ -76,10 +83,22 @@ void main() {
         find.widgetWithText(ListTile, 'Supplier refunds due'),
         findsOneWidget,
       );
+      final download = find.text('Download balances CSV');
       expect(
         find.widgetWithText(ListTile, MoneyUtils.format(-2000)),
         findsOneWidget,
       );
+      await tester.ensureVisible(download);
+      await tester.pumpAndSettle();
+      expect(download.hitTestable(), findsOneWidget);
+      await tester.tap(download);
+      await tester.pumpAndSettle();
+      expect(filename, startsWith('NEXU-outstanding-balances-'));
+      expect(downloaded, contains('Customer receivables,INR,12500'));
+      expect(downloaded, contains('Supplier payables,INR,50000'));
+      expect(downloaded, contains('Supplier refunds due,INR,2000'));
+      expect(downloaded, contains('Receivables difference,INR,-2000'));
+      expect(downloaded, contains('Payables difference,INR,0'));
     },
   );
 
@@ -158,10 +177,17 @@ void main() {
       const scope = (organizationId: 'workspace', userId: 'owner');
       final today = IndiaBusinessTime.calendarTime(DateTime.now());
       final key = (scope: scope, year: today.year, month: today.month);
+      String? filename;
+      String? downloaded;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             financeScopeProvider.overrideWithValue(scope),
+            reportFileSaverProvider.overrideWithValue((name, csv) async {
+              filename = name;
+              downloaded = csv;
+              return null;
+            }),
             monthlyActivityProvider(key).overrideWith(
               (_) async => {
                 'income': 10000,
@@ -209,6 +235,12 @@ void main() {
       await tester.tap(find.text('Copy report as CSV'));
       await tester.pumpAndSettle();
       expect(clipboard, contains('Asia/Kolkata,Budget remaining,INR,-2500'));
+      final download = find.text('Download monthly CSV');
+      await tester.ensureVisible(download);
+      await tester.tap(download);
+      await tester.pumpAndSettle();
+      expect(filename, startsWith('NEXU-monthly-activity-'));
+      expect(downloaded, clipboard);
       expect(tester.takeException(), isNull);
     },
   );

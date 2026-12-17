@@ -106,7 +106,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   void _navigateNext() {
-    if (!mounted || _navigated) return;
+    if (!mounted || _navigated || ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
 
     _navigated = true;
 

@@ -17,4 +17,6 @@ firebase emulators:exec --project demo-nexu --only auth,firestore,functions "npm
 
 Keep the demo project flag present and use synthetic fixtures. Emulator-backed tests expect Auth, Firestore and Functions on the configured loopback ports. Smoke test with an emulator account and a demo workspace. Check navigation, role-specific controls, transaction recovery and document export.
 
+The [native workspace smoke test](../integration_test/README.md) runs in the Android and Windows apps. It uses the local Firebase emulators to verify email sign-in, business screens, directory creation and ledger reconciliation.
+
 If the CLI times out discovering Functions during startup, set `FUNCTIONS_DISCOVERY_TIMEOUT=90` for the emulator command and rerun it. The CI workflow uses this discovery timeout.
