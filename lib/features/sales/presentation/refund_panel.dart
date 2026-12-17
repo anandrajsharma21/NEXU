@@ -13,7 +13,7 @@ class RefundPanel extends ConsumerStatefulWidget {
   const RefundPanel({super.key, required this.scope});
   final InventoryScope scope;
 
-  @override
+  @Override
   ConsumerState<RefundPanel> createState() => _RefundPanelState();
 }
 
