@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +14,7 @@ import 'package:nexu/core/services/firebase_environment.dart';
 import 'package:nexu/core/widgets/app_widgets.dart';
 import 'package:nexu/features/auth/presentation/login_screen.dart';
 import 'package:nexu/features/auth/presentation/providers/auth_session_provider.dart';
+import 'package:nexu/features/invoices/presentation/gst_portal_dialog.dart';
 import 'package:nexu/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:nexu/main.dart' as nexu;
 
@@ -27,6 +32,15 @@ Finder authField(String label) => find.descendant(
   ),
   matching: find.byType(EditableText),
 );
+
+Future<void> tapVisible(WidgetTester tester, Finder target) async {
+  await waitFor(tester, target);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await waitFor(tester, target.hitTestable());
+  await tester.tap(target.hitTestable());
+  await tester.pumpAndSettle();
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -98,6 +112,7 @@ void main() {
       router.go(route);
       await tester.pump();
       await waitFor(tester, find.text(label, findRichText: true));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: route);
       debugPrint('Verified native route $route');
     }
@@ -109,10 +124,7 @@ void main() {
       router.go(route);
       await tester.pump();
       final add = find.text('Add $kind');
-      await waitFor(tester, add);
-      await tester.ensureVisible(add);
-      await tester.tap(add);
-      await tester.pump();
+      await tapVisible(tester, add);
       final name =
           'Native $kind ${defaultTargetPlatform.name} '
           '${DateTime.now().millisecondsSinceEpoch}';
@@ -120,9 +132,7 @@ void main() {
       await waitFor(tester, input);
       await tester.enterText(input, name);
       final save = find.widgetWithText(FilledButton, 'Save');
-      await tester.ensureVisible(save);
-      await tester.tap(save);
-      await tester.pump();
+      await tapVisible(tester, save);
       await waitFor(tester, find.text(name));
       expect(tester.takeException(), isNull, reason: 'create $kind');
     }
@@ -130,10 +140,90 @@ void main() {
     router.go(AppRoutes.reports);
     await tester.pump();
     final balances = find.text('Outstanding balances');
-    await waitFor(tester, balances);
-    await tester.tap(balances);
-    await tester.pump();
+    await tapVisible(tester, balances);
     await waitFor(tester, find.text('General ledger reconciliation'));
     expect(tester.takeException(), isNull);
+
+    router.go(AppRoutes.invoices);
+    await tester.pump();
+    final gstReports = find.byTooltip('GST reports');
+    await waitFor(tester, gstReports);
+    await tester.ensureVisible(gstReports);
+    await waitFor(tester, gstReports.hitTestable());
+    await tester.tap(gstReports.hitTestable());
+    await tester.pumpAndSettle();
+    await waitFor(tester, find.text('Export outward GST register'));
+    Navigator.of(tester.element(find.text('Export outward GST register')))
+        .pop();
+    await tester.pumpAndSettle();
+
+    final issued = find.textContaining('Issued ·').first;
+    await waitFor(tester, issued);
+    await tapVisible(tester, issued);
+    for (final label in ['Prepare IRP request', 'Prepare e-way bill request']) {
+      final action = find.text(label);
+      await tapVisible(tester, action);
+      final dialog = find.byType(GstPortalDialog);
+      await waitFor(tester, dialog);
+      final prepare = find.widgetWithText(FilledButton, 'Prepare JSON');
+      await tapVisible(tester, prepare);
+      expect(find.text('Required.'), findsWidgets);
+      Navigator.of(tester.element(dialog)).pop();
+      await tester.pumpAndSettle();
+    }
+    debugPrint('Verified IRP and e-way bill form validation');
+
+    router.go(AppRoutes.more);
+    await tester.pump();
+    final language = find.text('Language');
+    await tapVisible(tester, language);
+    final urdu = find.text('اردو').last;
+    await tapVisible(tester, urdu);
+    final localizedLanguage = find.text('زبان');
+    await waitFor(tester, localizedLanguage);
+    expect(
+      Directionality.of(tester.element(localizedLanguage)),
+      TextDirection.rtl,
+    );
+    await tapVisible(tester, localizedLanguage);
+    final systemLanguage = find.text('آلے کی زبان').last;
+    await tapVisible(tester, systemLanguage);
+    await waitFor(tester, language);
+    expect(tester.takeException(), isNull);
+    debugPrint('Verified language switching and right-to-left layout');
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      await verifyGoogleEmulatorCredential();
+    }
   });
+}
+
+Future<void> verifyGoogleEmulatorCredential() async {
+    // Exercise Firebase's credential handoff using an emulator-only identity.
+    final googleApp = await Firebase.initializeApp(
+      name: 'nexu-google-smoke',
+      options: FirebaseEnvironment.app.options,
+    );
+    final auth = FirebaseAuth.instanceFor(app: googleApp);
+    try {
+      await auth.useAuthEmulator(
+        FirebaseEnvironment.emulatorHost,
+        FirebaseEnvironment.authPort,
+      );
+      final google = await auth.signInWithCredential(
+        GoogleAuthProvider.credential(
+          idToken: '{"sub":"native-google-smoke","email":"native-google@example.test","email_verified":true}',
+        ),
+      );
+      expect(google.user?.email, 'native-google@example.test');
+      // Read the issued emulator token since Windows omits provider metadata.
+      final token = (await google.user!.getIdToken())!.split('.');
+      final claims = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(token[1]))),
+      ) as Map;
+      expect((claims['firebase'] as Map)['sign_in_provider'], 'google.com');
+      debugPrint('Verified mock Google credential handoff');
+    } finally {
+      await auth.signOut();
+      await googleApp.delete();
+    }
 }

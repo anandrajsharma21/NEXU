@@ -21,4 +21,6 @@ The [native workspace smoke test](../integration_test/README.md) runs in the And
 
 On 17 December 2026, the Android debug app on a 360 dp emulator and the Windows debug app passed the smoke test against the `demo-nexu` services. Each opened 15 screens, loaded invoice history, saved a customer and supplier, and loaded ledger reconciliation. The callable transport regression passed on all six platform selections with emulator mode enabled and again with it disabled.
 
+The 18 December checks exercised the GST request dialogs and switched to Urdu and back in the native apps. Windows passed the Google credential handoff with a synthetic Firebase Auth emulator identity. The Android Google credential probe returned a network error. Live Google sign-in and external GST sandbox submission are separate checks. See the [Auth emulator guide](https://firebase.google.com/docs/emulator-suite/connect_auth) and [GST sandbox provider directory](https://tutorial.gst.gov.in/downloads/news/e-invoice_api_integration_guide_irps.pdf).
+
 If the CLI times out discovering Functions during startup, set `FUNCTIONS_DISCOVERY_TIMEOUT=90` for the emulator command and rerun it. The CI workflow uses this discovery timeout.
