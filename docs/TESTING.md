@@ -35,6 +35,10 @@ Flutter analysis reported no issues and all 416 Flutter tests passed. The rename
 
 The Android emulator and Windows app signed in to the registered-buyer demo workspace, opened 15 business screens, saved a customer and supplier, loaded ledger reconciliation and validated required fields in both GST request dialogs. Both switched to Urdu and back. Windows also passed the synthetic Google credential handoff. Chrome opened the same 15 signed-in routes at 390 px and 1280 px, and a separate Chrome session confirmed a renamed ledger account persisted and restored its original name. Live OAuth, physical Android and GST provider acceptance remain open.
 
+## GSTR-2B review checkpoint
+
+The GSTR-2B review checkpoint passed Flutter analysis, all 418 Flutter tests, and Android and web debug builds. The review dialog keeps both actions reachable in light and dark themes at 320, 360, 390, 768, 1024, 1280 and 1920 px with 2.0× text. Chrome at 390 px imported two synthetic B2B bills through the file picker, matched them against `demo-nexu`, showed their follow-up counts and downloaded the CSV with all four tax heads. The signed debug APK installed and launched on the Android emulator.
+
 ## Android test APK over USB
 
 Build the debug app with local demo services and a loopback host. Start the Firebase emulators on the development machine and use an emulator account with a workspace and a low-stock product.

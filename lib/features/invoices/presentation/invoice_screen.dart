@@ -23,6 +23,7 @@ import '../domain/gst_return_review.dart';
 import '../domain/gstr1_offline_csv.dart';
 import '../domain/gstr3b_outward_csv.dart';
 import 'gst_invoice_dialog.dart';
+import 'gst_input_credit_dialog.dart';
 import 'gst_portal_dialog.dart';
 
 enum _GstRegisterReport { outward, review, hsnB2b, hsnB2c, documents, gstr3b }
@@ -281,8 +282,45 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
         });
         if (!mounted) return;
         repository.check(widget.scope);
-        matches.addAll((result as List).cast<Map>());
+        final batch = (result as List).cast<Map>();
+        if (batch.length != rows.length) {
+          throw const FormatException(
+            'The purchase review is incomplete. Try again.',
+          );
+        }
+        matches.addAll(batch);
       }
+      if (!mounted) return;
+      final summary = inputCreditReviewSummary(statement, matches);
+      final scope = widget.scope;
+      final save = await showDialog<bool>(
+        context: context,
+        builder: (context) => Consumer(
+          builder: (context, ref, _) {
+            if (ref.watch(inventoryScopeProvider) != scope ||
+                !ref.watch(
+                  hasPermissionProvider(AppPermission.cancelInvoice),
+                )) {
+              return AlertDialog(
+                title: const Text('Invoice access changed'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
+                  ),
+                ],
+              );
+            }
+            return GstInputCreditDialog(statement: statement, summary: summary);
+          },
+        ),
+      );
+      if (!mounted ||
+          save != true ||
+          !ref.read(hasPermissionProvider(AppPermission.cancelInvoice))) {
+        return;
+      }
+      repository.check(widget.scope);
       await FilePicker.saveFile(
         fileName: 'NEXU-GSTR-2B-review-${statement.period}.csv',
         mimeType: 'text/csv',

@@ -20,6 +20,8 @@
 
 Enter the unit cost before GST and the GST percentage when adding a purchase line. Enter the supplier invoice date when receiving the purchase or receiving an existing order. GSTR-2B review compares the date with the imported supplier invoice date when both are available. Older receipts without a date are flagged for manual date verification.
 
+Under **Invoices → GST reports → Match GSTR-2B purchases**, import the portal JSON and review the B2B bill counts by follow-up. The dialog lists sections that need a separate review. Save the detailed CSV to see the portal tax amount for each tax head, the purchase amounts, and the date and eligibility follow-up for every bill.
+
 ## Ledger account names
 
 Owners and admins can rename accounts under **Accounting → Chart of accounts and trial balance**. Journal entries continue to use the same account IDs and classifications. The new name appears in the trial balance and is included in the owner’s Finance export.

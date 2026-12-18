@@ -9,6 +9,51 @@ typedef InputCreditStatement = ({
   List<String> otherSections,
 });
 
+const inputCreditTaxHeads = {
+  'igst': 'IGST',
+  'cgst': 'CGST',
+  'sgst': 'SGST/UTGST',
+  'cess': 'Cess',
+};
+
+enum InputCreditFollowUp {
+  unavailable(
+    'Portal marks credit unavailable',
+    'Exclude from claim. GST Portal marks credit unavailable',
+  ),
+  reverseCharge(
+    'Reverse charge',
+    'Review separately. Confirm reverse-charge tax payment',
+  ),
+  supplierReturn('Supplier return', 'Review supplier return and credit note'),
+  amountMismatch('Amount mismatch', 'Reconcile purchase and statement amounts'),
+  missingPurchase(
+    'Purchase missing',
+    'Locate the purchase before considering credit',
+  ),
+  dateMismatch(
+    'Invoice date mismatch',
+    'Reconcile the supplier invoice date before claiming',
+  ),
+  missingDate(
+    'Invoice date unverified',
+    'Verify the supplier invoice date and statutory eligibility before claiming',
+  ),
+  verifyEligibility(
+    'Manual eligibility check',
+    'Confirm statutory eligibility before claiming',
+  ),
+  incomplete(
+    'Statement details to review',
+    'Review statement availability and reverse-charge details',
+  );
+
+  const InputCreditFollowUp(this.label, this.action);
+
+  final String label;
+  final String action;
+}
+
 InputCreditStatement readGstr2b(String json) {
   final root = jsonDecode(json);
   if (root is! Map) throw const FormatException('Invalid GSTR-2B file.');
@@ -64,24 +109,38 @@ InputCreditStatement readGstr2b(String json) {
         );
       }
       final total = minor(invoice['val']);
-      const heads = ['igst', 'cgst', 'sgst', 'cess'];
-      int tax;
-      if (heads.any(invoice.containsKey)) {
-        tax = heads.fold(0, (sum, key) => sum + minor(invoice[key] ?? 0));
+      final taxHeads = {
+        for (final head in inputCreditTaxHeads.keys) head: BigInt.zero,
+      };
+      if (taxHeads.keys.any(invoice.containsKey)) {
+        for (final head in taxHeads.keys) {
+          taxHeads[head] = BigInt.from(minor(invoice[head] ?? 0));
+        }
       } else if (invoice['items'] case final List items when items.isNotEmpty) {
-        tax = 0;
+        const itemKeys = {
+          'igst': 'iamt',
+          'cgst': 'camt',
+          'sgst': 'samt',
+          'cess': 'csamt',
+        };
         for (final item in items) {
-          if (item is! Map) {
+          if (item is! Map || !itemKeys.values.any(item.containsKey)) {
             throw const FormatException('Invalid B2B tax item.');
           }
-          for (final key in ['iamt', 'camt', 'samt', 'csamt']) {
-            tax += minor(item[key] ?? 0);
+          for (final entry in itemKeys.entries) {
+            taxHeads[entry.key] =
+                taxHeads[entry.key]! +
+                BigInt.from(minor(item[entry.value] ?? 0));
           }
         }
       } else {
         throw const FormatException('A B2B bill is missing its tax breakdown.');
       }
-      if (tax > total) {
+      final tax = taxHeads.values.fold(
+        BigInt.zero,
+        (sum, value) => sum + value,
+      );
+      if (tax > BigInt.from(total)) {
         throw const FormatException('The statement has an invalid tax total.');
       }
       bills.add({
@@ -90,7 +149,10 @@ InputCreditStatement readGstr2b(String json) {
         'date': invoice['dt'],
         'billDate': _gstr2bBillDate(invoice['dt'] as String),
         'totalMinor': total,
-        'taxMinor': tax,
+        'taxMinor': tax.toInt(),
+        'taxHeads': taxHeads.map(
+          (head, amount) => MapEntry(head, amount.toInt()),
+        ),
         'portalAvailability': _statementText(invoice['itcavl']).toUpperCase(),
         'portalReason': _statementText(invoice['rsn']),
         'reverseCharge': _statementText(invoice['rev']).toUpperCase(),
@@ -126,23 +188,37 @@ String _gstr2bBillDate(String date) {
   return iso;
 }
 
-String _creditFollowUp(Map bill, Map match) => switch ((
+InputCreditFollowUp _creditFollowUp(Map bill, Map match) => switch ((
   bill['portalAvailability'],
   bill['reverseCharge'],
   match['status'],
   match['billDateMatch'],
 )) {
-  ('N', _, _, _) => 'Exclude from claim. GST Portal marks credit unavailable',
-  (_, 'Y', _, _) => 'Review separately. Confirm reverse-charge tax payment',
-  (_, _, 'return-review', _) => 'Review supplier return and credit note',
-  (_, _, 'amounts-differ', _) => 'Reconcile purchase and statement amounts',
-  (_, _, 'unmatched', _) => 'Locate the purchase before considering credit',
-  (_, _, _, 'mismatch') =>
-    'Reconcile the supplier invoice date before claiming',
-  ('Y', 'N', 'amounts-match', _) =>
-    'Confirm statutory eligibility before claiming',
-  _ => 'Review statement availability and reverse-charge details',
+  ('N', _, _, _) => InputCreditFollowUp.unavailable,
+  (_, 'Y', _, _) => InputCreditFollowUp.reverseCharge,
+  (_, _, 'return-review', _) => InputCreditFollowUp.supplierReturn,
+  (_, _, 'amounts-differ', _) => InputCreditFollowUp.amountMismatch,
+  (_, _, 'unmatched', _) => InputCreditFollowUp.missingPurchase,
+  (_, _, _, 'mismatch') => InputCreditFollowUp.dateMismatch,
+  ('Y', 'N', 'amounts-match', 'match') => InputCreditFollowUp.verifyEligibility,
+  ('Y', 'N', 'amounts-match', _) => InputCreditFollowUp.missingDate,
+  _ => InputCreditFollowUp.incomplete,
 };
+
+Map<InputCreditFollowUp, int> inputCreditReviewSummary(
+  InputCreditStatement statement,
+  List<Map> matches,
+) {
+  if (statement.bills.length != matches.length) {
+    throw StateError('The purchase review is incomplete.');
+  }
+  final counts = <InputCreditFollowUp, int>{};
+  for (final (index, bill) in statement.bills.indexed) {
+    final followUp = _creditFollowUp(bill, matches[index]);
+    counts.update(followUp, (count) => count + 1, ifAbsent: () => 1);
+  }
+  return counts;
+}
 
 String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
   if (statement.bills.length != matches.length) {
@@ -169,6 +245,7 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
       'Date check',
       'Review result',
       'ITC follow-up',
+      for (final label in inputCreditTaxHeads.values) 'Portal $label (INR)',
     ],
     for (var index = 0; index < matches.length; index++)
       [
@@ -202,7 +279,9 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
           'return-review' => 'Review supplier return and credit note',
           _ => 'Purchase not matched',
         },
-        _creditFollowUp(statement.bills[index], matches[index]),
+        _creditFollowUp(statement.bills[index], matches[index]).action,
+        for (final head in inputCreditTaxHeads.keys)
+          amount((statement.bills[index]['taxHeads'] as Map?)?[head]),
       ],
     if (statement.otherSections.isNotEmpty)
       ['Sections outside this B2B review', ...statement.otherSections],
