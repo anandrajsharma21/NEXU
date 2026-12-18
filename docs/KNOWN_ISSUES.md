@@ -7,4 +7,4 @@
 - The local demo uses synthetic email authentication. Hosted OAuth and release operations require external setup and separate verification.
 - Platform builds and signed-in walkthroughs vary by host. Runner source alone is insufficient to establish platform support.
 
-- Signed-in Android and browser walkthroughs remain unverified. A Windows demo sign-in reached Stock, and fixture visibility in that view needs further verification.
+- Signed-in Android emulator, Windows and Chrome smoke tests cover 15 routes. Full workflow, role and responsive coverage, live OAuth and physical Android testing remain open.

@@ -9,7 +9,9 @@ if (process.env.GCLOUD_PROJECT !== "demo-nexu" ||
 
 const {deleteApp, getApp} = require("firebase-admin/app");
 const {db} = require("../lib/core/firebase");
-const {journalPeriod, postJournal, reverseJournal} =
+const {exportWorkspace} = require("../lib/workspace/workspace.export");
+const {journalOverview, journalPeriod, postJournal, renameJournalAccount,
+  reverseJournal} =
   require("../lib/finance/finance.journal");
 
 test("manual cash flow preserves classifications, legacy entries and reversals", async () => {
@@ -32,6 +34,17 @@ test("manual cash flow preserves classifications, legacy entries and reversals",
     await org.collection("members").doc("owner").set({
       organizationId, userId: "owner", role: "owner", status: "active",
     });
+    const rename = {
+      requestId: "rename-cash", accountId: "cash",
+      previousName: "Cash and bank", name: "Operating cash",
+    };
+    await assert.rejects(async () => renameJournalAccount(request(rename, "outsider")),
+      {code: "permission-denied"});
+    const renamed = await renameJournalAccount(request(rename));
+    assert.deepEqual(await renameJournalAccount(request(rename)), renamed);
+    await assert.rejects(async () => renameJournalAccount(request({
+      ...rename, requestId: "stale-name", name: "Another name",
+    })), {code: "failed-precondition"});
     const seed = input("owner-investment", 1200, "equity", "financing", true);
     const first = await postJournal(request(seed));
     assert.deepEqual(await postJournal(request(seed)), first);
@@ -54,7 +67,17 @@ test("manual cash flow preserves classifications, legacy entries and reversals",
     assert.deepEqual(result.cashFlowMinor,
       {operating: 450, investing: 0, financing: 1200, unclassified: 125});
     const cash = result.accounts.find((account) => account.id === "cash");
+    assert.equal(cash.name, "Operating cash");
     assert.equal(cash.debitMinor - cash.creditMinor, 1775);
+    const overview = await journalOverview(request({}));
+    const currentCash = overview.accounts.find((account) => account.id === "cash");
+    assert.equal(currentCash.name, "Operating cash");
+    assert.equal(currentCash.type, "Asset");
+    assert.equal(currentCash.debitMinor - currentCash.creditMinor, 1650);
+    const exported = await exportWorkspace(request({section: "finance"}));
+    const exportedCash = JSON.parse(exported.json).records.journalBalances
+      .find((account) => account.id === "cash");
+    assert.equal(exportedCash.data.name, "Operating cash");
     await assert.rejects(journalPeriod(request({start: day, end: day}, "outsider")),
       {code: "permission-denied"});
   } finally {

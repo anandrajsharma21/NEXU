@@ -89,7 +89,8 @@ async function post(
         !Number.isSafeInteger(creditMinor)) {
       throw new HttpsError("out-of-range", "Ledger balance exceeds range.");
     }
-    tx.set(balance.ref, {debitMinor, creditMinor, updatedAt: now});
+    tx.set(balance.ref, {debitMinor, creditMinor, updatedAt: now},
+      {merge: true});
   });
   tx.create(entry, {organizationId: orgId, memo, lines, currency: "INR",
     ...(activity ? {cashActivity: activity} : {}),
@@ -181,6 +182,36 @@ export function reverseJournal(request: CallableRequest) {
   });
 }
 
+export function renameJournalAccount(request: CallableRequest) {
+  const uid = financeActor(request);
+  const orgId = validateId(request.data?.organizationId);
+  const requestId = validateId(request.data?.requestId);
+  const accountId = validateId(request.data?.accountId);
+  const account = chart.find(({id}) => id === accountId);
+  if (!account) {
+    throw new HttpsError("invalid-argument", "Unknown ledger account.");
+  }
+  const name = requireString(request.data?.name, "account name", 80);
+  const previousName = requireString(request.data?.previousName,
+    "previous account name", 80);
+  const balance = db.doc(FinancePaths.organization(orgId))
+    .collection("journalBalances").doc(accountId);
+  return runOperation(uid, orgId, "renameJournalAccount", requestId,
+    {accountId, name, previousName}, async (tx) => {
+      const current = await tx.get(balance);
+      if ((current.get("name") ?? account.name) !== previousName) {
+        throw new HttpsError("failed-precondition",
+          "Account name changed. Refresh Accounting and try again.");
+      }
+      tx.set(balance, {
+        name,
+        ...(current.exists ? {} : {debitMinor: 0, creditMinor: 0}),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, {merge: true});
+      return accountId;
+    });
+}
+
 export async function journalOverview(request: CallableRequest) {
   const uid = financeActor(request);
   const orgId = validateId(request.data?.organizationId);
@@ -193,7 +224,8 @@ export async function journalOverview(request: CallableRequest) {
       .orderBy("postedAt", "desc").limit(50));
     return {
       accounts: chart.map((account, index) => ({
-        ...account, debitMinor: balances[index].get("debitMinor") ?? 0,
+        ...account, name: balances[index].get("name") ?? account.name,
+        debitMinor: balances[index].get("debitMinor") ?? 0,
         creditMinor: balances[index].get("creditMinor") ?? 0,
       })),
       journals: journals.docs.map((doc) => {
@@ -228,13 +260,19 @@ export async function journalPeriod(request: CallableRequest) {
   if (end <= start || end - start > 366 * 86400000) {
     throw new HttpsError("invalid-argument", "Choose up to 366 days.");
   }
-  const query = db.doc(FinancePaths.organization(orgId)).collection("journals")
+  const org = db.doc(FinancePaths.organization(orgId));
+  const query = org.collection("journals")
     .where("postedAt", ">=", Timestamp.fromMillis(start))
     .where("postedAt", "<", Timestamp.fromMillis(end))
     .orderBy("postedAt").limit(200);
   return db.runTransaction(async (tx) => {
     await authorizeFinance(tx, orgId, uid);
-    const accounts = chart.map((a) => ({...a, debitMinor: 0, creditMinor: 0}));
+    const balances = await tx.getAll(...chart.map(({id}) =>
+      org.collection("journalBalances").doc(id)));
+    const accounts = chart.map((account, index) => ({
+      ...account, name: balances[index].get("name") ?? account.name,
+      debitMinor: 0, creditMinor: 0,
+    }));
     const cashFlowMinor = {operating: 0, investing: 0, financing: 0,
       unclassified: 0};
     let count = 0;

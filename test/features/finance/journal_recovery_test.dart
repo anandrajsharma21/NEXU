@@ -38,6 +38,29 @@ class _Recovery extends FirebaseCallableClient {
   }
 }
 
+class _RenameAccount extends InventoryRepository {
+  String name = 'Cash and bank';
+
+  @override
+  String newId(InventoryScope scope) => 'rename-01';
+
+  @override
+  Future<void> mutate(
+    InventoryScope scope,
+    String function,
+    Map<String, Object?> payload,
+  ) async {
+    expect(function, 'accountingRenameAccount');
+    expect(payload, {
+      'requestId': 'rename-01',
+      'accountId': 'cash',
+      'previousName': name,
+      'name': 'Operating cash',
+    });
+    name = payload['name'] as String;
+  }
+}
+
 class _PeriodReport extends FirebaseCallableClient {
   @override
   Future<Object?> call(String name, Map<String, Object?> data) async {
@@ -59,6 +82,72 @@ class _PeriodReport extends FirebaseCallableClient {
 }
 
 void main() {
+  testWidgets('renames a ledger account and refreshes the trial balance', (
+    tester,
+  ) async {
+    const scope = (organizationId: 'workspace', userId: 'owner');
+    final repository = _RenameAccount();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          financeScopeProvider.overrideWithValue(scope),
+          inventoryRepositoryProvider.overrideWithValue(repository),
+          journalAttemptsProvider(scope).overrideWith((_) async => []),
+          journalOverviewProvider(scope).overrideWith(
+            (_) async => {
+              'accounts': [
+                {
+                  'id': 'cash',
+                  'name': repository.name,
+                  'type': 'Asset',
+                  'debitMinor': 10000,
+                  'creditMinor': 0,
+                },
+              ],
+              'journals': [],
+            },
+          ),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: const JournalScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final chart = find.text('Chart of accounts and trial balance');
+    await tester.scrollUntilVisible(chart, 180);
+    await tester.ensureVisible(chart);
+    await tester.pumpAndSettle();
+    await tester.tap(chart.hitTestable());
+    await tester.pumpAndSettle();
+    final edit = find.byTooltip('Rename Cash and bank');
+    await tester.ensureVisible(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(edit.hitTestable());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '  Operating cash  ');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save name'));
+    await tester.pumpAndSettle();
+    if (find.text('Operating cash · Asset').evaluate().isEmpty) {
+      await tester.scrollUntilVisible(chart, 100);
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      await tester.tap(chart.hitTestable());
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Operating cash · Asset'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'date range report displays classified and net manual cash flow',
     (tester) async {

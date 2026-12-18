@@ -249,6 +249,82 @@ class _JournalBodyState extends ConsumerState<_JournalBody> {
     await submit();
   }
 
+  Future<void> renameAccount(Map account) async {
+    final previousName = account['name'] as String;
+    var name = previousName;
+    final form = GlobalKey<FormState>();
+    final updatedName = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AppFormDialog(
+        title: 'Rename ledger account',
+        content: Form(
+          key: form,
+          child: TextFormField(
+            initialValue: previousName,
+            maxLength: 80,
+            decoration: const InputDecoration(labelText: 'Account name'),
+            onChanged: (value) => name = value.trim(),
+            validator: (_) => name.isEmpty ? 'Enter an account name.' : null,
+            onFieldSubmitted: (_) {
+              if (form.currentState!.validate()) Navigator.pop(dialog, name);
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, name);
+            },
+            child: const Text('Save name'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        updatedName == null ||
+        updatedName == previousName ||
+        busy ||
+        pending != null ||
+        ref.read(financeScopeProvider) != widget.scope) {
+      return;
+    }
+    final repository = ref.read(inventoryRepositoryProvider);
+    setState(() => busy = true);
+    try {
+      await repository.mutate(widget.scope, 'accountingRenameAccount', {
+        'requestId': repository.newId(widget.scope),
+        'accountId': account['id'],
+        'previousName': previousName,
+        'name': updatedName,
+      });
+      if (mounted) setState(() => message = 'Ledger account renamed.');
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) {
+        setState(
+          () => message = error.code == 'failed-precondition'
+              ? error.message ?? 'Account name changed. Try again.'
+              : 'Could not confirm the account rename. Check the account name.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => message =
+              'Could not confirm the account rename. Check the account name.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(journalOverviewProvider(widget.scope));
+        setState(() => busy = false);
+      }
+    }
+  }
+
   String amount(Object? minor) => MoneyUtils.format((minor as num).toInt());
 
   Future<void> periodReport() async {
@@ -485,6 +561,13 @@ class _JournalBodyState extends ConsumerState<_JournalBody> {
                             title: Text(
                               '${account['name']} · ${account['type']}',
                             ),
+                            trailing: IconButton(
+                              onPressed: busy || pending != null
+                                  ? null
+                                  : () => renameAccount(account),
+                              tooltip: 'Rename ${account['name']}',
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
                             subtitle: Text(
                               [
                                 'Debits ${amount(account['debitMinor'])}',
@@ -640,9 +723,7 @@ class _EntryDialogState extends State<_EntryDialog> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Cash flow type',
-                ),
+                decoration: const InputDecoration(labelText: 'Cash flow type'),
                 items: [
                   const DropdownMenuItem(child: Text('Unclassified')),
                   for (final entry in _cashActivities.entries)

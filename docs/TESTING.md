@@ -29,6 +29,12 @@ If the CLI times out discovering Functions during startup, set `FUNCTIONS_DISCOV
 
 Flutter analysis reported no issues and all 415 Flutter tests passed. The purchase entry regression checks decimal GST input at nine viewport widths with 2.0× text. The two GSTR-2B tests passed on the `demo-nexu` Firestore emulator, covering tenant and role restrictions, date and amount mismatches, legacy receipts, purchase returns, and retrying a taxable purchase without receiving stock twice. The Functions type check and lint and the Android debug APK build also passed.
 
+## Ledger account names checkpoint
+
+Flutter analysis reported no issues and all 416 Flutter tests passed. The rename regression uses a 320 px viewport at 2.0× text. The `demo-nexu` suites passed 60 Firestore rules tests and 73 backend tests. They cover access checks, stale edits, retries, and preservation of account classification, journal balances, and cash flow. Android, Windows and web debug builds completed.
+
+The Android emulator and Windows app signed in to the registered-buyer demo workspace, opened 15 business screens, saved a customer and supplier, loaded ledger reconciliation and validated required fields in both GST request dialogs. Both switched to Urdu and back. Windows also passed the synthetic Google credential handoff. Chrome opened the same 15 signed-in routes at 390 px and 1280 px, and a separate Chrome session confirmed a renamed ledger account persisted and restored its original name. Live OAuth, physical Android and GST provider acceptance remain open.
+
 ## Android test APK over USB
 
 Build the debug app with local demo services and a loopback host. Start the Firebase emulators on the development machine and use an emulator account with a workspace and a low-stock product.

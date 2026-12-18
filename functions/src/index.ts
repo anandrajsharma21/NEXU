@@ -39,7 +39,8 @@ import {
   monthlyActivity, outstandingBalances, setExpenseBudget,
 } from "./finance/finance.report";
 import {
-  journalOverview, journalPeriod, postJournal, resolveJournal, reverseJournal,
+  journalOverview, journalPeriod, postJournal, renameJournalAccount,
+  resolveJournal, reverseJournal,
 } from "./finance/finance.journal";
 import {readSubscription} from "./workspace/workspace.subscription";
 import {exportWorkspace} from "./workspace/workspace.export";
@@ -69,6 +70,7 @@ export const accountingPeriod = onCall(journalPeriod);
 export const accountingPostJournal = onCall(postJournal);
 export const accountingResolveJournal = onCall(resolveJournal);
 export const accountingReverseJournal = onCall(reverseJournal);
+export const accountingRenameAccount = onCall(renameJournalAccount);
 export const workspaceSubscription = onCall(readSubscription);
 export const workspaceExport = onCall(exportWorkspace);
 export const workspaceListMembers = onCall(listMembers);

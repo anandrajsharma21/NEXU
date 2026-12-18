@@ -13,7 +13,8 @@ const collections = new Map<string, readonly string[]>([
   ["commerce", ["sales", "saleReturns", "purchases", "purchaseReturns",
     "invoices", "outwardGstDocuments"]],
   ["finance", ["financialAccounts", "financialTransactions",
-    "transactionCategories", "monthlyExpenseBudgets", "journals"]],
+    "transactionCategories", "monthlyExpenseBudgets", "journals",
+    "journalBalances"]],
   ["workforce", ["employees"]],
 ]);
 
