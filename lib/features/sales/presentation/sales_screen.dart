@@ -15,6 +15,13 @@ import '../../inventory/presentation/inventory_provider.dart';
 import 'sale_create_form.dart';
 import 'refund_panel.dart';
 
+const _saleFinanceLabels = {
+  'posted': 'Posted',
+  'partiallyPosted': 'Partially posted',
+  'unposted': 'Unposted',
+  'notRequired': 'No posting required',
+};
+
 class SalesScreen extends ConsumerWidget {
   const SalesScreen({super.key});
 
@@ -77,6 +84,7 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
     final lines = sale['lines'];
     final searchable = [
       sale['id'],
+      sale['invoiceNumber'],
       sale['productName'],
       sale['customerId'],
       sale['paymentMethod'],
@@ -379,8 +387,8 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
                 value: '',
                 child: Text('All finance statuses'),
               ),
-              for (final status in ['posted', 'unposted', 'notRequired'])
-                DropdownMenuItem(value: status, child: Text(status)),
+              for (final status in _saleFinanceLabels.entries)
+                DropdownMenuItem(value: status.key, child: Text(status.value)),
             ],
             onChanged: (value) =>
                 setState(() => financeStatus = value == '' ? null : value),
@@ -408,7 +416,8 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
                 title: Text(sale['productName'].toString()),
                 subtitle: Text(
                   "${sale['quantity']} units · ${sale['paymentMethod']}"
-                  " · ${sale['financeStatus']} · ${sale['status']}\n"
+                  " · ${_saleFinanceLabels[sale['financeStatus']] ?? sale['financeStatus']}"
+                  " · ${sale['status']}\n"
                   "${MoneyUtils.format(sale['totalMinor'] as int)}",
                 ),
               ),

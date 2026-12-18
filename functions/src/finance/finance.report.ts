@@ -25,6 +25,10 @@ function budgetRef(orgId: string, periodId: string, categoryId: string | null) {
 export async function outstandingBalances(request: CallableRequest) {
   const uid = financeActor(request);
   const orgId = validateId(request.data?.organizationId);
+  const reconcile = request.data?.includeLedgerReconciliation;
+  if (reconcile !== undefined && typeof reconcile !== "boolean") {
+    throw new HttpsError("invalid-argument", "Choose a valid balance report.");
+  }
   const org = db.doc(FinancePaths.organization(orgId));
   const credit = org.collection("sales")
     .where("status", "==", "completed").where("paymentMethod", "==", "credit");
@@ -61,10 +65,33 @@ export async function outstandingBalances(request: CallableRequest) {
       ]);
     // Purchased goods net of returns plus refunds due or collected minus paid.
     // This also reads older receipts whose outstanding amount was derived.
-    return {
-      receivablesMinor: checked(billed - collected - credits + cashRefunds),
-      payablesMinor: checked(purchased - returned + due + refunded - paid),
+    const receivables = billed - collected - credits + cashRefunds;
+    const payables = purchased - returned + due + refunded - paid;
+    const balances = {
+      receivablesMinor: checked(receivables),
+      payablesMinor: checked(payables),
       supplierRefundsDueMinor: checked(due),
+    };
+    if (!reconcile) return balances;
+    const ledger = org.collection("journalBalances");
+    const [receivable, payable] = await tx.getAll(
+      ledger.doc("receivable"), ledger.doc("payable"));
+    const normalBalance = (entry: typeof receivable, debitNormal: boolean) => {
+      const debit = BigInt(checked(entry.exists ? entry.get("debitMinor") : 0));
+      const credit = BigInt(
+        checked(entry.exists ? entry.get("creditMinor") : 0));
+      return debitNormal ? debit - credit : credit - debit;
+    };
+    const ledgerReceivables = normalBalance(receivable, true);
+    const ledgerPayables = normalBalance(payable, false);
+    const signed = (value: bigint) => value < 0 ?
+      -checked(-value) : checked(value);
+    return {
+      ...balances,
+      ledgerReceivablesMinor: signed(ledgerReceivables),
+      ledgerPayablesMinor: signed(ledgerPayables),
+      receivablesDifferenceMinor: signed(receivables - ledgerReceivables),
+      payablesDifferenceMinor: signed(payables - ledgerPayables),
     };
   }, {readOnly: true});
 }

@@ -27,8 +27,10 @@ abstract final class FirebaseEnvironment {
   static const functionsPort = 5001;
   static const _configuredHost = String.fromEnvironment('NEXU_EMULATOR_HOST');
 
-  static bool get windows =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  static bool get usesHttpCallable =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          (emulator && defaultTargetPlatform == TargetPlatform.android));
 
   static String get emulatorHost {
     if (_configuredHost.isNotEmpty) return _configuredHost;
@@ -77,7 +79,7 @@ abstract final class FirebaseEnvironment {
     }
     await auth.useAuthEmulator(emulatorHost, authPort);
     firestore.useFirestoreEmulator(emulatorHost, firestorePort);
-    if (!windows) {
+    if (!usesHttpCallable) {
       functions.useFunctionsEmulator(emulatorHost, functionsPort);
     }
   }

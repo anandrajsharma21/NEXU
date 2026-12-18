@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/localization/app_strings.dart';
 import '../../core/theme/app_theme_context.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/app_logo.dart';
@@ -23,6 +24,7 @@ class AppSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final destinations = NexuNavigationDestination.destinations;
+    final strings = AppStrings.of(context);
 
     return Container(
       width: expanded ? 240 : 80,
@@ -30,7 +32,9 @@ class AppSidebar extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.colors.surface,
 
-        border: Border(right: BorderSide(color: context.colors.outlineVariant)),
+        border: BorderDirectional(
+          end: BorderSide(color: context.colors.outlineVariant),
+        ),
       ),
 
       child: SafeArea(
@@ -53,11 +57,14 @@ class AppSidebar extends StatelessWidget {
                   if (expanded) ...[
                     const SizedBox(width: 12),
 
-                    Text(
-                      'nexu.',
-
-                      style: context.typography.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
+                    Flexible(
+                      child: Text(
+                        'nexu.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.typography.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ],
@@ -77,7 +84,7 @@ class AppSidebar extends StatelessWidget {
                       padding: const EdgeInsets.all(12),
 
                       child: Text(
-                        'WORKSPACE',
+                        strings.text(AppText.workspace),
 
                         style: context.typography.labelSmall?.copyWith(
                           color: context.secondaryText,
@@ -90,7 +97,7 @@ class AppSidebar extends StatelessWidget {
                     final item = destinations[index];
 
                     return _SidebarItem(
-                      label: item.label,
+                      label: strings.text(item.label),
 
                       icon: selectedIndex == index
                           ? item.selectedIcon
@@ -115,7 +122,7 @@ class AppSidebar extends StatelessWidget {
               padding: const EdgeInsets.all(10),
 
               child: _SidebarItem(
-                label: 'Appearance',
+                label: strings.text(AppText.appearance),
 
                 icon: Icons.palette_outlined,
 

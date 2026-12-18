@@ -65,7 +65,8 @@ class _StartupState extends ConsumerState<_Startup> {
           theme: AppThemeEngine.light(appearance.designStyle),
           darkTheme: AppThemeEngine.dark(appearance.designStyle),
           themeMode: appearance.themeMode,
-          home: Scaffold(
+          // Leave the incoming route for NexuApp to handle after startup.
+          builder: (context, child) => Scaffold(
             body: SafeArea(
               child: Center(
                 child: failed

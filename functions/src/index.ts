@@ -42,6 +42,7 @@ import {
   journalOverview, journalPeriod, postJournal, resolveJournal, reverseJournal,
 } from "./finance/finance.journal";
 import {readSubscription} from "./workspace/workspace.subscription";
+import {exportWorkspace} from "./workspace/workspace.export";
 import {
   listMembers, offerOwnership, resolveOwnership, updateMember,
 } from "./workspace/workspace.members";
@@ -69,6 +70,7 @@ export const accountingPostJournal = onCall(postJournal);
 export const accountingResolveJournal = onCall(resolveJournal);
 export const accountingReverseJournal = onCall(reverseJournal);
 export const workspaceSubscription = onCall(readSubscription);
+export const workspaceExport = onCall(exportWorkspace);
 export const workspaceListMembers = onCall(listMembers);
 export const workspaceUpdateMember = onCall(updateMember);
 export const workspaceOfferOwnership = onCall(offerOwnership);

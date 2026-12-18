@@ -3,15 +3,18 @@
 | Area | Available in this development release |
 | --- | --- |
 | Authentication and profile | Email sign-in, verification, recovery and personal profile export |
-| Workspace | Switching, invitations, role management, membership and owner transfer |
+| Workspace | Switching, invitations, role management, membership, owner transfer, and paginated owner-only JSON exports |
 | Directory and inventory | Customers, suppliers, products, categories, warehouse stock, transfers and movement history |
 | Sales and purchasing | Sales, returns, collections, orders, receipts, payments and supplier refunds |
 | Invoices and credit notes | Draft creation and replacement, issuance, PDF export, credit-sale returns and separate commercial correction addenda |
-| GST preparation | Outward register and return review exports, GSTR-2B purchase matching, and JSON request preparation for IRP and road e-way bills |
+| GST preparation | Outward register, GSTR-1 Offline Tool CSVs for B2B, B2CL, B2CS, domestic credit notes, HSN and recorded issued documents, GSTR-3B outward reconciliation, GSTR-2B purchase matching and ITC follow-up, and JSON request preparation for IRP and road e-way bills |
 | Finance and accounting | Accounts, transactions, expenses, budgets, manual journals, reversals and a trial balance |
-| Reports | Monthly activity, CSV export, current outstanding balances and manual cash-flow statement |
+| Reports | Monthly activity, current outstanding balances, receivables and payables reconciliation, CSV downloads for activity and balances, and manual cash-flow statement |
 | Workforce | Employee profiles, attendance and a role-restricted monthly payroll register |
 | Dashboard and settings | Workspace dashboard, profile settings, and light, dark and system appearance |
 | Subscriptions | Read-only plans and feature grants. Live billing remains disabled. |
 
 [Known issues](KNOWN_ISSUES.md) describe workflow limits. The [roadmap](ROADMAP.md) covers planned work.
+## Interface languages
+
+Use **Language** on the sign-in screen or under **More** to choose a language or follow the device setting. NEXU stores the choice on the device. Shared navigation and the language controls have translations for India’s 22 scheduled languages, English, and 14 other international languages. Flutter controls use available framework translations. Business forms, reports and documents still have English text.

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +14,14 @@ import '../domain/utils/money_utils.dart';
 import 'providers/finance_provider.dart';
 
 final monthlyFinanceClientProvider = Provider((_) => FirebaseCallableClient());
+final reportFileSaverProvider = Provider(
+  (_) =>
+      (String name, String csv) => FilePicker.saveFile(
+        fileName: name,
+        mimeType: 'text/csv',
+        bytes: utf8.encode(csv),
+      ),
+);
 
 final outstandingBalancesProvider = FutureProvider.autoDispose
     .family<Map<String, int>, FinanceScope>((ref, scope) async {
@@ -19,7 +30,10 @@ final outstandingBalancesProvider = FutureProvider.autoDispose
       }
       final result = await ref.watch(monthlyFinanceClientProvider).call(
         'financeOutstandingBalances',
-        {'organizationId': scope.organizationId},
+        {
+          'organizationId': scope.organizationId,
+          'includeLedgerReconciliation': true,
+        },
       ) as Map;
       return {
         for (final key in [
@@ -28,6 +42,13 @@ final outstandingBalancesProvider = FutureProvider.autoDispose
           'supplierRefundsDueMinor',
         ])
           key: (result[key] as num).toInt(),
+        for (final key in [
+          'ledgerReceivablesMinor',
+          'ledgerPayablesMinor',
+          'receivablesDifferenceMinor',
+          'payablesDifferenceMinor',
+        ])
+          if (result[key] case final num amount) key: amount.toInt(),
       };
     });
 
@@ -93,6 +114,7 @@ class MonthlyActivityScreen extends ConsumerStatefulWidget {
 class _MonthlyActivityState extends ConsumerState<MonthlyActivityScreen> {
   DateTime month = IndiaBusinessTime.calendarTime(DateTime.now());
   bool saving = false;
+  bool downloading = false;
 
   Map<String, int> reportRows(Map<String, int> values) => {
     'Income': values['income']!,
@@ -104,17 +126,20 @@ class _MonthlyActivityState extends ConsumerState<MonthlyActivityScreen> {
     'Transfers between accounts': values['transfer']!,
   };
 
+  String get reportPeriod =>
+      '${month.year}-${month.month.toString().padLeft(2, '0')}';
+
+  String monthlyCsv(Map<String, int> rows) => [
+    'Period,Timezone,Metric,Currency,Amount (paise)',
+    for (final row in rows.entries)
+      '$reportPeriod,Asia/Kolkata,${row.key},INR,${row.value}',
+  ].join('\r\n');
+
   Future<void> copyReport(FinanceScope scope, Map<String, int> rows) async {
     if (ref.read(financeScopeProvider) != scope) return;
-    final period = '${month.year}-${month.month.toString().padLeft(2, '0')}';
-    final csv = [
-      'Period,Timezone,Metric,Currency,Amount (paise)',
-      for (final row in rows.entries)
-        '$period,Asia/Kolkata,${row.key},INR,${row.value}',
-    ].join('\r\n');
     String message;
     try {
-      await Clipboard.setData(ClipboardData(text: csv));
+      await Clipboard.setData(ClipboardData(text: monthlyCsv(rows)));
       message = 'Monthly report copied as CSV.';
     } catch (_) {
       message = 'Could not copy the monthly report.';
@@ -122,6 +147,26 @@ class _MonthlyActivityState extends ConsumerState<MonthlyActivityScreen> {
     if (mounted && ref.read(financeScopeProvider) == scope) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> downloadReport(
+    FinanceScope scope,
+    String name,
+    String csv,
+  ) async {
+    if (downloading || ref.read(financeScopeProvider) != scope) return;
+    setState(() => downloading = true);
+    try {
+      await ref.read(reportFileSaverProvider)(name, csv);
+    } catch (_) {
+      if (mounted && ref.read(financeScopeProvider) == scope) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save the CSV report.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => downloading = false);
     }
   }
 
@@ -240,7 +285,14 @@ class _MonthlyActivityState extends ConsumerState<MonthlyActivityScreen> {
             key: ValueKey(('outstanding', scope)),
             title: const Text('Outstanding balances'),
             subtitle: const Text('Current sales and purchase balances'),
-            children: [_OutstandingBalances(scope: scope)],
+            children: [
+              _OutstandingBalances(
+                scope: scope,
+                onDownload: downloading
+                    ? null
+                    : (name, csv) => downloadReport(scope, name, csv),
+              ),
+            ],
           ),
           const SizedBox(height: AppSpacing.md),
           Wrap(
@@ -299,6 +351,17 @@ class _MonthlyActivityState extends ConsumerState<MonthlyActivityScreen> {
                       icon: const Icon(Icons.copy_outlined),
                       label: const Text('Copy report as CSV'),
                     ),
+                    TextButton.icon(
+                      onPressed: downloading
+                          ? null
+                          : () => downloadReport(
+                              scope,
+                              'NEXU-monthly-activity-$reportPeriod.csv',
+                              monthlyCsv(reportRows(values)),
+                            ),
+                      icon: const Icon(Icons.download_outlined),
+                      label: const Text('Download monthly CSV'),
+                    ),
                   ],
                 ),
               ),
@@ -326,9 +389,22 @@ class _MonthlyActivityState extends ConsumerState<MonthlyActivityScreen> {
 }
 
 class _OutstandingBalances extends ConsumerWidget {
-  const _OutstandingBalances({required this.scope});
+  const _OutstandingBalances({required this.scope, required this.onDownload});
 
   final FinanceScope scope;
+  final void Function(String name, String csv)? onDownload;
+
+  static const rows = [
+    ('Customer receivables', 'receivablesMinor'),
+    ('Supplier payables', 'payablesMinor'),
+    ('Supplier refunds due', 'supplierRefundsDueMinor'),
+  ];
+  static const ledgerRows = [
+    ('Receivables in the ledger', 'ledgerReceivablesMinor'),
+    ('Receivables difference', 'receivablesDifferenceMinor'),
+    ('Payables in the ledger', 'ledgerPayablesMinor'),
+    ('Payables difference', 'payablesDifferenceMinor'),
+  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -344,11 +420,7 @@ class _OutstandingBalances extends ConsumerWidget {
           ),
           data: (balances) => Column(
             children: [
-              for (final (label, key) in [
-                ('Customer receivables', 'receivablesMinor'),
-                ('Supplier payables', 'payablesMinor'),
-                ('Supplier refunds due', 'supplierRefundsDueMinor'),
-              ])
+              for (final (label, key) in rows)
                 ListTile(
                   title: Text(label),
                   subtitle: Text(MoneyUtils.format(balances[key]!)),
@@ -358,6 +430,37 @@ class _OutstandingBalances extends ConsumerWidget {
                 onPressed: () => ref.invalidate(provider),
                 label: const Text('Refresh balances'),
               ),
+              TextButton.icon(
+                icon: const Icon(Icons.download_outlined),
+                onPressed: onDownload == null
+                    ? null
+                    : () {
+                        final exportedAt = DateTime.now()
+                            .toUtc()
+                            .toIso8601String();
+                        onDownload!(
+                          'NEXU-outstanding-balances-${exportedAt.split('T').first}.csv',
+                          [
+                            'Exported at (UTC),Metric,Currency,Amount (paise)',
+                            for (final (label, key) in [...rows, ...ledgerRows])
+                              if (balances[key] case final amount?)
+                                '$exportedAt,$label,INR,$amount',
+                          ].join('\r\n'),
+                        );
+                      },
+                label: const Text('Download balances CSV'),
+              ),
+              if (balances.containsKey('ledgerReceivablesMinor'))
+                const AppSectionHeader(
+                  title: 'General ledger reconciliation',
+                  subtitle: 'Differences are operational balances minus ledger balances. Compare the related entries before posting an adjustment.',
+                ),
+              for (final (label, key) in ledgerRows)
+                if (balances[key] case final amount?)
+                  ListTile(
+                    title: Text(label),
+                    subtitle: Text(MoneyUtils.format(amount)),
+                  ),
             ],
           ),
         );

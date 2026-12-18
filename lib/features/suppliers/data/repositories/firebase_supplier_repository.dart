@@ -1,3 +1,4 @@
+import '../../../../core/database/directory_records.dart';
 import '../../domain/models/supplier.dart';
 import '../../domain/repositories/supplier_repository.dart';
 import '../datasources/supplier_remote_datasource.dart';
@@ -7,7 +8,7 @@ class FirebaseSupplierRepository implements SupplierRepository {
   FirebaseSupplierRepository({required this.remote});
 
   @override
-  Stream<List<Supplier>> watchSuppliers(SupplierScope scope, {int limit = 100}) =>
+  Stream<DirectoryRecords<Supplier>> watchSuppliers(SupplierScope scope, {int limit = 100}) =>
       remote.watchSuppliers(scope, limit);
 
   @override

@@ -6,12 +6,15 @@ import '../../../app/router/app_routes.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/feature_availability.dart';
+import '../../../core/localization/app_strings.dart';
+import '../../../core/localization/language_picker.dart';
 import '../../../core/theme/app_theme_context.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/security/app_permission.dart';
 import '../../workspace/presentation/providers/workspace_provider.dart';
 
 import '../../workspace/presentation/widgets/workspace_invitation_button.dart';
+import '../../workspace/presentation/widgets/workspace_export_card.dart';
 import 'widgets/account_profile_card.dart';
 import 'widgets/logout_button.dart';
 import 'widgets/subscription_card.dart';
@@ -21,8 +24,9 @@ class MoreScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('More')),
+      appBar: AppBar(title: Text(strings.text(AppText.more))),
 
       body: SafeArea(
         child: SingleChildScrollView(
@@ -77,11 +81,11 @@ class MoreScreen extends StatelessWidget {
                         _ModuleCard(
                           title: 'Purchases',
                           icon: Icons.shopping_cart_outlined,
-                          route: '/purchases',
+                          route: AppRoutes.purchases,
                         ),
 
                         _ModuleCard(
-                          title: 'Invoices',
+                          title: 'Invoices and GST',
                           icon: Icons.receipt_long_outlined,
                           route: AppRoutes.invoices,
                         ),
@@ -99,29 +103,9 @@ class MoreScreen extends StatelessWidget {
                         ),
 
                         _ModuleCard(
-                          title: 'Taxation',
-                          icon: Icons.request_quote_outlined,
-                        ),
-
-                        _ModuleCard(
                           title: 'Budgets',
                           icon: Icons.savings_outlined,
                           route: AppRoutes.reports,
-                        ),
-
-                        _ModuleCard(
-                          title: 'Automation',
-                          icon: Icons.auto_awesome_outlined,
-                        ),
-
-                        _ModuleCard(
-                          title: 'AI Intelligence',
-                          icon: Icons.psychology_outlined,
-                        ),
-
-                        _ModuleCard(
-                          title: 'Notifications',
-                          icon: Icons.notifications_outlined,
                         ),
                       ],
                     ),
@@ -170,6 +154,7 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
 
+                  const WorkspaceExportCard(),
                   const SizedBox(height: 24),
 
                   Consumer(
@@ -231,7 +216,7 @@ class MoreScreen extends StatelessWidget {
 
                             children: [
                               Text(
-                                'Appearance',
+                                strings.text(AppText.appearance),
 
                                 style: context.typography.titleMedium,
                               ),
@@ -258,6 +243,8 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
 
+                  const SizedBox(height: 12),
+                  const AppCard(child: LanguagePicker()),
                   const SizedBox(height: 32),
 
                   // ACCOUNT MANAGEMENT
@@ -318,15 +305,19 @@ class MoreScreen extends StatelessWidget {
 class _ModuleCard extends StatelessWidget {
   final String title;
   final IconData icon;
-  final String? route;
+  final String route;
 
-  const _ModuleCard({required this.title, required this.icon, this.route});
+  const _ModuleCard({
+    required this.title,
+    required this.icon,
+    required this.route,
+  });
 
   @override
   Widget build(BuildContext context) {
     return AppCard(
       padding: const EdgeInsets.all(18),
-      onTap: route == null ? null : () => context.push(route!),
+      onTap: () => context.push(route),
 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,7 +349,7 @@ class _ModuleCard extends StatelessWidget {
           const SizedBox(height: 6),
 
           Text(
-            route == null ? 'Coming soon' : 'Manage ${title.toLowerCase()}',
+            'Manage ${title.toLowerCase()}',
 
             style: context.typography.bodySmall?.copyWith(
               color: context.secondaryText,

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../core/services/firebase_callable_client.dart';
 import '../../../core/services/local_attempt_ids.dart';
 import '../../../core/utils/india_business_time.dart';
+import '../../../core/widgets/app_date_range_picker.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../inventory/presentation/inventory_provider.dart';
 import '../domain/utils/money_utils.dart';
@@ -252,7 +253,7 @@ class _JournalBodyState extends ConsumerState<_JournalBody> {
 
   Future<void> periodReport() async {
     final today = IndiaBusinessTime.calendarTime(DateTime.now());
-    final period = await showDateRangePicker(
+    final period = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(1900),
       lastDate: DateTime(today.year, today.month, today.day),

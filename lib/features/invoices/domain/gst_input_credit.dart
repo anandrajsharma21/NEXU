@@ -90,8 +90,9 @@ InputCreditStatement readGstr2b(String json) {
         'date': invoice['dt'],
         'totalMinor': total,
         'taxMinor': tax,
-        'portalAvailability': invoice['itcavl'] ?? '',
-        'reverseCharge': invoice['rev'] ?? '',
+        'portalAvailability': _statementText(invoice['itcavl']).toUpperCase(),
+        'portalReason': _statementText(invoice['rsn']),
+        'reverseCharge': _statementText(invoice['rev']).toUpperCase(),
       });
     }
   }
@@ -110,6 +111,23 @@ InputCreditStatement readGstr2b(String json) {
   );
 }
 
+String _statementText(Object? value) => value is String ? value.trim() : '';
+
+String _creditFollowUp(Map bill, Map match) => switch ((
+  bill['portalAvailability'],
+  bill['reverseCharge'],
+  match['status'],
+)) {
+  ('N', _, _) => 'Exclude from claim. GST Portal marks credit unavailable',
+  (_, 'Y', _) => 'Review separately. Confirm reverse-charge tax payment',
+  (_, _, 'return-review') => 'Review supplier return and credit note',
+  (_, _, 'amounts-differ') => 'Reconcile purchase and statement amounts',
+  (_, _, 'unmatched') => 'Locate the purchase before considering credit',
+  ('Y', 'N', 'amounts-match') =>
+    'Confirm statutory eligibility before claiming',
+  _ => 'Review statement availability and reverse-charge details',
+};
+
 String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
   if (statement.bills.length != matches.length) {
     throw StateError('The purchase review is incomplete.');
@@ -126,11 +144,13 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
       'Portal total (INR)',
       'Portal tax (INR)',
       'Portal availability',
+      'Portal reason',
       'Reverse charge',
       'Purchase total (INR)',
       'Purchase tax (INR)',
       'Purchase returns (INR)',
       'Review result',
+      'ITC follow-up',
     ],
     for (var index = 0; index < matches.length; index++)
       [
@@ -142,6 +162,7 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
         amount(statement.bills[index]['totalMinor']),
         amount(statement.bills[index]['taxMinor']),
         statement.bills[index]['portalAvailability'],
+        statement.bills[index]['portalReason'],
         statement.bills[index]['reverseCharge'],
         amount(matches[index]['ledgerTotalMinor']),
         amount(matches[index]['ledgerTaxMinor']),
@@ -152,6 +173,7 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
           'return-review' => 'Review supplier return and credit note',
           _ => 'Purchase not matched',
         },
+        _creditFollowUp(statement.bills[index], matches[index]),
       ],
     if (statement.otherSections.isNotEmpty)
       ['Sections outside this B2B review', ...statement.otherSections],

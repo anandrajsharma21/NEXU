@@ -115,7 +115,8 @@ export async function returnSale(request: CallableRequest) {
           organizationId: orgId, type: "Credit note", number: creditNoteNumber,
           originalNumber: issued.get("invoiceNumber"),
           date: FieldValue.serverTimestamp(), sellerGstin: gst.sellerGstin,
-          buyerGstin: gst.buyerGstin, stateCode: gst.stateCode,
+          buyerGstin: gst.buyerGstin, buyerName: gst.buyerName ?? null,
+          stateCode: gst.stateCode,
           localTax: gst.localTax, lines: [{...creditTax, quantity: d.quantity,
             totalMinor: amountMinor}],
         });

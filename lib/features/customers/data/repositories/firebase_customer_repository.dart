@@ -1,3 +1,4 @@
+import '../../../../core/database/directory_records.dart';
 import '../../domain/models/customer.dart';
 import '../../domain/repositories/customer_repository.dart';
 import '../datasources/customer_remote_datasource.dart';
@@ -7,7 +8,7 @@ class FirebaseCustomerRepository implements CustomerRepository {
   FirebaseCustomerRepository({required this.remote});
 
   @override
-  Stream<List<Customer>> watchCustomers(CustomerScope scope, {int limit = 100}) =>
+  Stream<DirectoryRecords<Customer>> watchCustomers(CustomerScope scope, {int limit = 100}) =>
       remote.watchCustomers(scope, limit);
 
   @override

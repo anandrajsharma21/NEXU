@@ -144,9 +144,18 @@ void main() {
     expect(find.text('Stock'), visible ? findsOneWidget : findsNothing);
     expect(find.text('Customers'), visible ? findsOneWidget : findsNothing);
     expect(
-      find.text('AI Intelligence'),
+      find.text('Invoices and GST'),
       visible ? findsOneWidget : findsNothing,
     );
+    for (final title in [
+      'Taxation',
+      'Automation',
+      'AI Intelligence',
+      'Notifications',
+      'Coming soon',
+    ]) {
+      expect(find.text(title), findsNothing);
+    }
     expect(find.text('Appearance'), findsOneWidget);
   });
 

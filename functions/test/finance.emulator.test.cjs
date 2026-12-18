@@ -465,6 +465,39 @@ test("GST issue, credit notes and register reconcile and protect workspace data"
   assert.equal(register.documents[1].originalNumber, first.number);
 });
 
+test("consumer GST export resolves legacy note origins outside the return period", async () => {
+  const gstin = "27AAPFU0939F1ZV";
+  const issuedAt = new Date("2024-07-31T18:30:00.000Z");
+  const notedAt = new Date("2025-01-08T06:00:00.000Z");
+  const invoice = org.collection("invoices").doc("consumer-gst-original");
+  const receipt = org.collection("saleReturns").doc("consumer-gst-return");
+  const credit = org.collection("outwardGstDocuments").doc("C-" + receipt.id);
+  const gst = {sellerGstin: gstin, buyerGstin: null, stateCode: "29"};
+  const number = "CN/2024/00000100";
+  await Promise.all([
+    org.update({gstin}),
+    invoice.set({organizationId: org.id, invoiceNumber: "T/2024/00000100",
+      status: "issued", totalMinor: 15000000, gst, issuedAt}),
+    receipt.set({organizationId: org.id, invoiceId: invoice.id,
+      creditNoteNumber: number}),
+    credit.set({organizationId: org.id, type: "Credit note", number,
+      originalNumber: "T/2024/00000100", date: notedAt, ...gst}),
+  ]);
+  const range = {start: notedAt.getTime() - 1, end: notedAt.getTime() + 1};
+  const origins = {gstRegister: {...range, includeConsumerCreditOrigins: true}};
+  const plain = await listInvoices(request({gstRegister: range}));
+  assert.equal(plain.documents[0].originalInvoiceTotalMinor, undefined);
+  await assert.rejects(listInvoices(request(origins, "finance-employee")),
+    {code: "permission-denied"});
+  const enriched = await listInvoices(request(origins));
+  assert.equal(enriched.documents[0].originalInvoiceTotalMinor, 15000000);
+  assert.equal(enriched.documents[0].originalInvoiceDate, issuedAt.getTime());
+  await receipt.update({organizationId: "another-workspace"});
+  await assert.rejects(listInvoices(request(origins)),
+    {code: "failed-precondition"});
+  await credit.delete();
+});
+
 test("invoice history paginates tied creation dates without duplicates", async () => {
   const batch = db.batch();
   const createdAt = new Date();

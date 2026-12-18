@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/feature_availability.dart';
+import '../../core/localization/app_strings.dart';
 import '../router/app_routes.dart';
 
 class NexuNavigationDestination {
-  final String label;
+  final AppText label;
   final String route;
   final IconData icon;
   final IconData selectedIcon;
@@ -18,14 +19,14 @@ class NexuNavigationDestination {
 
   static const destinations = [
     NexuNavigationDestination(
-      label: 'Home',
+      label: AppText.home,
       route: AppRoutes.home,
       icon: Icons.home_outlined,
       selectedIcon: Icons.home_rounded,
     ),
 
     NexuNavigationDestination(
-      label: 'Finance',
+      label: AppText.finance,
       route: AppRoutes.finance,
       icon: Icons.account_balance_wallet_outlined,
       selectedIcon: Icons.account_balance_wallet_rounded,
@@ -33,13 +34,13 @@ class NexuNavigationDestination {
 
     if (FeatureAvailability.showDevelopmentModules) ...[
       NexuNavigationDestination(
-        label: 'Sales',
+        label: AppText.sales,
         route: AppRoutes.sales,
         icon: Icons.shopping_bag_outlined,
         selectedIcon: Icons.shopping_bag_rounded,
       ),
       NexuNavigationDestination(
-        label: 'Stock',
+        label: AppText.stock,
         route: AppRoutes.stock,
         icon: Icons.inventory_2_outlined,
         selectedIcon: Icons.inventory_2_rounded,
@@ -47,7 +48,7 @@ class NexuNavigationDestination {
     ],
 
     NexuNavigationDestination(
-      label: 'More',
+      label: AppText.more,
       route: AppRoutes.more,
       icon: Icons.grid_view_outlined,
       selectedIcon: Icons.grid_view_rounded,

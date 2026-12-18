@@ -67,7 +67,8 @@ export async function issueInvoice(request: CallableRequest) {
       tx.create(org.collection("outwardGstDocuments").doc("I-" + id), {
         organizationId: orgId, type: "Invoice", number,
         date: FieldValue.serverTimestamp(), sellerGstin: gst.sellerGstin,
-        buyerGstin: gst.buyerGstin, stateCode: gst.stateCode,
+        buyerGstin: gst.buyerGstin, buyerName: gst.buyerName,
+        stateCode: gst.stateCode,
         localTax: gst.localTax, lines: gst.lines.map((line, index) => ({
           ...line, quantity: lines[index].quantity,
         })),

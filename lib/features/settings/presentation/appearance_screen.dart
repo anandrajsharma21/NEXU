@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/localization/app_strings.dart';
+
 import '../../../core/providers/appearance_provider.dart';
 import '../../../core/theme/app_design_style.dart';
 import '../../../core/theme/app_palette.dart';
@@ -46,7 +48,9 @@ class _AppearanceScreenState extends ConsumerState<AppearanceScreen> {
     final colors = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Appearance')),
+      appBar: AppBar(
+        title: Text(AppStrings.of(context).text(AppText.appearance)),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

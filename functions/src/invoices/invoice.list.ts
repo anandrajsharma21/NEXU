@@ -1,9 +1,53 @@
-import {FieldPath, Timestamp} from "firebase-admin/firestore";
+import {
+  DocumentSnapshot, FieldPath, Timestamp, Transaction,
+} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError} from "firebase-functions/v2/https";
 import {db} from "../core/firebase";
 import {validateId} from "../finance/finance.paths";
 import {creditSaleBalance} from "../sales/sales.creditBalance";
 import {reviewInputCredit} from "./gst.inputCredit";
+
+async function consumerCreditOrigins(tx: Transaction, org: DocumentSnapshot,
+  rows: DocumentSnapshot[], gstin: string) {
+  const notes = rows.filter((row) => row.get("type") === "Credit note" &&
+    row.get("sellerGstin") === gstin && row.get("buyerGstin") == null &&
+    row.get("stateCode") !== gstin.slice(0, 2));
+  if (notes.length === 0) return new Map();
+  const unavailable = () => new HttpsError("failed-precondition",
+    "An original GST invoice could not be verified.");
+  const returns = await tx.getAll(...notes.map((note) => {
+    if (!note.id.startsWith("C-")) throw unavailable();
+    return org.ref.collection("saleReturns").doc(validateId(note.id.slice(2)));
+  }));
+  const invoiceIds = returns.map((receipt, index) => {
+    if (receipt.get("organizationId") !== org.id ||
+        receipt.get("creditNoteNumber") !== notes[index].get("number")) {
+      throw unavailable();
+    }
+    return validateId(receipt.get("invoiceId"));
+  });
+  const originals = await tx.getAll(...[...new Set(invoiceIds)].map((id) =>
+    org.ref.collection("invoices").doc(id)));
+  const byId = new Map(originals.map((invoice) => [invoice.id, invoice]));
+  return new Map(notes.map((note, index) => {
+    const invoice = byId.get(invoiceIds[index]);
+    const gst = invoice?.get("gst");
+    const date = invoice?.get("issuedAt");
+    const totalMinor = invoice?.get("totalMinor");
+    if (invoice?.get("organizationId") !== org.id ||
+        invoice.get("status") !== "issued" ||
+        invoice.get("invoiceNumber") !== note.get("originalNumber") ||
+        gst?.sellerGstin !== gstin || gst.buyerGstin != null ||
+        gst.stateCode !== note.get("stateCode") ||
+        !(date instanceof Timestamp) ||
+        date.toMillis() > note.get("date").toMillis() ||
+        !Number.isSafeInteger(totalMinor) || totalMinor <= 0) {
+      throw unavailable();
+    }
+    return [note.id, {originalInvoiceDate: date.toMillis(),
+      originalInvoiceTotalMinor: totalMinor}];
+  }));
+}
 
 export async function listInvoices(request: CallableRequest) {
   if (!request.auth || request.auth.token.email_verified !== true) {
@@ -27,12 +71,15 @@ export async function listInvoices(request: CallableRequest) {
       return reviewInputCredit(tx, organization, request.data.gstInputCredit);
     }
     if (request.data?.gstRegister !== undefined) {
-      const {start, end, after} = request.data.gstRegister ?? {};
+      const {start, end, after, includeConsumerCreditOrigins} =
+        request.data.gstRegister ?? {};
       const day = 86400000;
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
           start < Date.UTC(2017, 6, 1) - 330 * 60000 ||
           end > Date.UTC(2101, 0, 1) || end <= start ||
-          end - start > 366 * day) {
+          end - start > 366 * day ||
+          (includeConsumerCreditOrigins !== undefined &&
+            typeof includeConsumerCreditOrigins !== "boolean")) {
         throw new HttpsError("invalid-argument", "Choose a valid GST period.");
       }
       const register = org.collection("outwardGstDocuments");
@@ -47,13 +94,18 @@ export async function listInvoices(request: CallableRequest) {
         query = query.startAfter(cursor);
       }
       const page = await tx.get(query);
+      const rows = page.docs.slice(0, 100);
+      const gstin = organization.get("gstin");
+      const origins = includeConsumerCreditOrigins &&
+        typeof gstin === "string" && /^[0-9A-Z]{15}$/.test(gstin) ?
+        await consumerCreditOrigins(tx, organization, rows, gstin) : new Map();
       return {next: page.size > 100 ? page.docs[99].id : null,
-        documents: page.docs.slice(0, 100).map((doc) => {
+        documents: rows.map((doc) => {
           const {organizationId, date, ...document} = doc.data();
           if (organizationId !== orgId) {
             throw new HttpsError("failed-precondition", "GST scope mismatch.");
           }
-          return {...document, date: date.toMillis()};
+          return {...document, date: date.toMillis(), ...origins.get(doc.id)};
         })};
     }
     if (request.data?.creditNotesFor !== undefined) {

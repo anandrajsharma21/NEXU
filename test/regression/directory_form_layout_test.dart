@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexu/core/database/directory_records.dart';
 import 'package:nexu/core/security/app_permission.dart';
 import 'package:nexu/features/customers/presentation/customers_screen.dart';
 import 'package:nexu/features/customers/presentation/providers/customer_provider.dart';
@@ -27,8 +28,12 @@ void main() {
           overrides: [
             customerScopeProvider.overrideWithValue(scope),
             supplierScopeProvider.overrideWithValue(scope),
-            customersProvider(scope).overrideWith((_) => Stream.value([])),
-            suppliersProvider(scope).overrideWith((_) => Stream.value([])),
+            customersProvider(
+              scope,
+            ).overrideWith((_) => Stream.value(const DirectoryRecords.empty())),
+            suppliersProvider(
+              scope,
+            ).overrideWith((_) => Stream.value(const DirectoryRecords.empty())),
             currentPermissionsProvider.overrideWithValue({
               AppPermission.createCustomer,
               AppPermission.createSupplier,

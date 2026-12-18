@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/security/app_permission.dart';
 import '../../../core/services/firebase_callable_client.dart';
 import '../../../core/utils/india_business_time.dart';
+import '../../../core/widgets/app_date_range_picker.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../finance/domain/utils/money_utils.dart';
 import '../../inventory/data/inventory_repository.dart';
@@ -19,8 +20,12 @@ import '../domain/invoice_pdf.dart';
 import '../domain/gst_register_csv.dart';
 import '../domain/gst_input_credit.dart';
 import '../domain/gst_return_review.dart';
+import '../domain/gstr1_offline_csv.dart';
+import '../domain/gstr3b_outward_csv.dart';
 import 'gst_invoice_dialog.dart';
 import 'gst_portal_dialog.dart';
+
+enum _GstRegisterReport { outward, review, hsnB2b, hsnB2c, documents, gstr3b }
 
 final invoiceHistoryProvider = FutureProvider.autoDispose
     .family<List<Map>, InventoryScope>((ref, scope) async {
@@ -302,13 +307,34 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
     }
   }
 
-  Future<void> _exportGstRegister({bool summary = false}) async {
+  Future<void> _exportGstRegister({
+    _GstRegisterReport report = _GstRegisterReport.outward,
+    Gstr1Section? section,
+  }) async {
+    final hsn =
+        report == _GstRegisterReport.hsnB2b ||
+        report == _GstRegisterReport.hsnB2c;
+    final gstr3b = report == _GstRegisterReport.gstr3b;
+    final reportingSection =
+        section != null ||
+        hsn ||
+        gstr3b ||
+        report == _GstRegisterReport.documents;
     final today = IndiaBusinessTime.calendarTime(DateTime.now());
-    final period = await showDateRangePicker(
+    final lastDate = DateTime(today.year, today.month, today.day);
+    final period = await showAppDateRangePicker(
       context: context,
-      firstDate: DateTime(2017, 7),
-      lastDate: DateTime(today.year, today.month, today.day),
-      helpText: 'GST register period',
+      firstDate: hsn ? DateTime(2025, 5) : DateTime(2017, 7),
+      lastDate: lastDate,
+      initialDateRange: DateTimeRange(
+        start: DateTime(today.year, today.month),
+        end: lastDate,
+      ),
+      helpText: gstr3b
+          ? 'GSTR-3B reporting period'
+          : reportingSection
+          ? 'GSTR-1 reporting period'
+          : 'GST register period',
     );
     if (!mounted ||
         period == null ||
@@ -319,6 +345,19 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
     setState(() => _busy = true);
     try {
       final repository = ref.read(inventoryRepositoryProvider);
+      final gstin = ref.read(currentWorkspaceProvider)?.organization.gstin;
+      if (reportingSection && (gstin == null || gstin.trim().isEmpty)) {
+        throw const FormatException(
+          'Set the supplier GSTIN in Business Profile.',
+        );
+      }
+      if ((section == Gstr1Section.b2cl || section == Gstr1Section.b2cs) &&
+          period.start.isBefore(gstr1B2clThresholdChange) &&
+          !period.end.isBefore(gstr1B2clThresholdChange)) {
+        throw const FormatException(
+          'Export July 2024 and earlier separately from August 2024 onward.',
+        );
+      }
       final start = IndiaBusinessTime.startOfDay(period.start);
       final end = IndiaBusinessTime.startOfDay(period.end)
           .add(const Duration(days: 1));
@@ -333,6 +372,8 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
             'start': start.millisecondsSinceEpoch,
             'end': end.millisecondsSinceEpoch,
             'after': ?after,
+            if (section?.needsConsumerCreditOrigins ?? false)
+              'includeConsumerCreditOrigins': true,
           },
         }) as Map;
         if (!mounted) return;
@@ -349,27 +390,66 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
         );
         return;
       }
-      await FilePicker.saveFile(
-        fileName: summary
-            ? 'NEXU-GST-return-review.csv'
-            : 'NEXU-outward-GST-register.csv',
-        mimeType: 'text/csv',
-        bytes: utf8.encode(
-          summary ? gstReturnReviewCsv(documents) : gstRegisterCsv(documents),
+      final (fileName, csv) = switch (section) {
+        final Gstr1Section kind => (
+          'NEXU-GSTR1-${kind.name}.csv',
+          gstr1OfflineCsv(
+            documents,
+            gstin: gstin!,
+            section: kind,
+            periodEnd: period.end,
+          ),
         ),
+        null => switch (report) {
+          _GstRegisterReport.hsnB2b => (
+            'NEXU-GSTR1-hsn-b2b.csv',
+            gstHsnOfflineCsv(documents, gstin: gstin!, registered: true),
+          ),
+          _GstRegisterReport.hsnB2c => (
+            'NEXU-GSTR1-hsn-b2c.csv',
+            gstHsnOfflineCsv(documents, gstin: gstin!, registered: false),
+          ),
+          _GstRegisterReport.documents => (
+            'NEXU-GSTR1-documents-issued.csv',
+            gstIssuedDocumentsOfflineCsv(documents, gstin!),
+          ),
+          _GstRegisterReport.gstr3b => (
+            'NEXU-GSTR3B-outward-${period.start.toIso8601String().substring(0, 10)}'
+                '-to-${period.end.toIso8601String().substring(0, 10)}.csv',
+            gstr3bOutwardCsv(documents, gstin: gstin!),
+          ),
+          _GstRegisterReport.review => (
+            'NEXU-GST-return-review.csv',
+            gstReturnReviewCsv(documents),
+          ),
+          _GstRegisterReport.outward => (
+            'NEXU-outward-GST-register.csv',
+            gstRegisterCsv(documents),
+          ),
+        },
+      };
+      await FilePicker.saveFile(
+        fileName: fileName,
+        mimeType: 'text/csv',
+        bytes: utf8.encode(csv),
       );
     } on FirebaseFunctionsException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error.code == 'invalid-argument'
+              error.code == 'failed-precondition' &&
+                      (section?.needsConsumerCreditOrigins ?? false)
+                  ? 'Check the original invoices for the consumer credit notes.'
+                  : error.code == 'invalid-argument'
                   ? 'Choose a GST register period of up to 366 days.'
                   : 'Could not load the GST register.',
             ),
           ),
         );
       }
+    } on FormatException catch (error) {
+      if (mounted) AppSnackbar.error(context, error.message);
     } on StateError catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -647,12 +727,77 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                               child: const Text('Export outward GST register'),
                             ),
                             PopupMenuItem(
-                              value: () => _exportGstRegister(summary: true),
+                              value: () => _exportGstRegister(
+                                report: _GstRegisterReport.review,
+                              ),
                               child: const Text('Export GST return review'),
+                            ),
+                            PopupMenuItem(
+                              value: () =>
+                                  _exportGstRegister(section: Gstr1Section.b2b),
+                              child: const Text('GSTR-1 B2B invoices CSV'),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                section: Gstr1Section.b2cl,
+                              ),
+                              child: const Text(
+                                'GSTR-1 B2C large invoices CSV',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                section: Gstr1Section.cdnr,
+                              ),
+                              child: const Text(
+                                'GSTR-1 registered credit notes CSV',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                section: Gstr1Section.b2cs,
+                              ),
+                              child: const Text(
+                                'GSTR-1 B2C other supplies CSV',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                section: Gstr1Section.cdnur,
+                              ),
+                              child: const Text(
+                                'GSTR-1 B2C large credit notes CSV',
+                              ),
                             ),
                             PopupMenuItem(
                               value: _reviewInputCredit,
                               child: const Text('Match GSTR-2B purchases'),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                report: _GstRegisterReport.hsnB2b,
+                              ),
+                              child: const Text('GSTR-1 B2B HSN summary CSV'),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                report: _GstRegisterReport.hsnB2c,
+                              ),
+                              child: const Text('GSTR-1 B2C HSN summary CSV'),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                report: _GstRegisterReport.documents,
+                              ),
+                              child: const Text(
+                                'GSTR-1 issued tax documents CSV',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: () => _exportGstRegister(
+                                report: _GstRegisterReport.gstr3b,
+                              ),
+                              child: const Text('GSTR-3B outward GST review'),
                             ),
                           ],
                           child: const Padding(
