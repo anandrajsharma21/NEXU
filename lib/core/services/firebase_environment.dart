@@ -77,8 +77,18 @@ abstract final class FirebaseEnvironment {
           ? named
           : await Firebase.initializeApp(options: _demoOptions);
     }
-    await auth.useAuthEmulator(emulatorHost, authPort);
-    firestore.useFirestoreEmulator(emulatorHost, firestorePort);
+    // emulatorHost has already picked the default for each platform. An
+    // explicit loopback host also supports ADB reverse on a physical device.
+    await auth.useAuthEmulator(
+      emulatorHost,
+      authPort,
+      automaticHostMapping: false,
+    );
+    firestore.useFirestoreEmulator(
+      emulatorHost,
+      firestorePort,
+      automaticHostMapping: false,
+    );
     if (!usesHttpCallable) {
       functions.useFunctionsEmulator(emulatorHost, functionsPort);
     }

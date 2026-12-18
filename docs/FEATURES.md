@@ -18,3 +18,6 @@
 ## Interface languages
 
 Use **Language** on the sign-in screen or under **More** to choose a language or follow the device setting. NEXU stores the choice on the device. Shared navigation and the language controls have translations for India’s 22 scheduled languages, English, and 14 other international languages. Flutter controls use available framework translations. Business forms, reports and documents still have English text.
+## Stock alerts
+
+Open **More** and select the bell to review low-stock and out-of-stock products from the workspace catalogue. Alerts use the default warehouse quantity and each product’s configured alert level. The inbox reads only catalogue data available to members with inventory access. Read status is saved on the device for each user and workspace. A changed product revision can raise the alert again.

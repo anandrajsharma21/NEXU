@@ -24,3 +24,16 @@ On 17 December 2026, the Android debug app on a 360 dp emulator and the Windows 
 The 18 December checks exercised the GST request dialogs and switched to Urdu and back in the native apps. Windows passed the Google credential handoff with a synthetic Firebase Auth emulator identity. The Android Google credential probe returned a network error. Live Google sign-in and external GST sandbox submission are separate checks. See the [Auth emulator guide](https://firebase.google.com/docs/emulator-suite/connect_auth) and [GST sandbox provider directory](https://tutorial.gst.gov.in/downloads/news/e-invoice_api_integration_guide_irps.pdf).
 
 If the CLI times out discovering Functions during startup, set `FUNCTIONS_DISCOVERY_TIMEOUT=90` for the emulator command and rerun it. The CI workflow uses this discovery timeout.
+## Android test APK over USB
+
+Build the debug app with local demo services and a loopback host. Start the Firebase emulators on the development machine and use an emulator account with a workspace and a low-stock product.
+
+```powershell
+flutter build apk --debug --dart-define=NEXU_FIREBASE_EMULATOR=true --dart-define=NEXU_EMULATOR_HOST=127.0.0.1
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:8080 tcp:8080
+adb reverse tcp:5001 tcp:5001
+adb install build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Keep the device attached for this build. When more than one device is attached, add `-s DEVICE_SERIAL` to the ADB commands. Open **More** and select the bell to review stock alerts.

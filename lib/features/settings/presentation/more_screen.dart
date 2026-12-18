@@ -11,6 +11,7 @@ import '../../../core/localization/language_picker.dart';
 import '../../../core/theme/app_theme_context.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/security/app_permission.dart';
+import '../../inventory/presentation/inventory_provider.dart';
 import '../../workspace/presentation/providers/workspace_provider.dart';
 
 import '../../workspace/presentation/widgets/workspace_invitation_button.dart';
@@ -26,7 +27,24 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(strings.text(AppText.more))),
+      appBar: AppBar(
+        title: Text(strings.text(AppText.more)),
+        actions: [
+          if (FeatureAvailability.showDevelopmentModules)
+            Consumer(
+              builder: (context, ref, _) {
+                if (ref.watch(inventoryScopeProvider) == null) {
+                  return const SizedBox.shrink();
+                }
+                return IconButton(
+                  tooltip: 'Stock alerts',
+                  icon: const Icon(Icons.notifications_none),
+                  onPressed: () => context.push(AppRoutes.notifications),
+                );
+              },
+            ),
+        ],
+      ),
 
       body: SafeArea(
         child: SingleChildScrollView(
