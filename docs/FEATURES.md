@@ -15,3 +15,6 @@
 | Subscriptions | Read-only plans and feature grants. Live billing remains disabled. |
 
 [Known issues](KNOWN_ISSUES.md) describe workflow limits. The [roadmap](ROADMAP.md) covers planned work.
+## Interface languages
+
+Use **Language** on the sign-in screen or under **More** to choose a language or follow the device setting. NEXU stores the choice on the device. Shared navigation and the language controls have translations for India’s 22 scheduled languages, English, and 14 other international languages. Flutter controls use available framework translations. Business forms, reports and documents still have English text.

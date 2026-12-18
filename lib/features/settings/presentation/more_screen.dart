@@ -6,6 +6,8 @@ import '../../../app/router/app_routes.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/feature_availability.dart';
+import '../../../core/localization/app_strings.dart';
+import '../../../core/localization/language_picker.dart';
 import '../../../core/theme/app_theme_context.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/security/app_permission.dart';
@@ -22,8 +24,9 @@ class MoreScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('More')),
+      appBar: AppBar(title: Text(strings.text(AppText.more))),
 
       body: SafeArea(
         child: SingleChildScrollView(
@@ -213,7 +216,7 @@ class MoreScreen extends StatelessWidget {
 
                             children: [
                               Text(
-                                'Appearance',
+                                strings.text(AppText.appearance),
 
                                 style: context.typography.titleMedium,
                               ),
@@ -240,6 +243,8 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
 
+                  const SizedBox(height: 12),
+                  const AppCard(child: LanguagePicker()),
                   const SizedBox(height: 32),
 
                   // ACCOUNT MANAGEMENT

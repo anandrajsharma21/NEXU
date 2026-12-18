@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/localization/app_strings.dart';
+import '../core/localization/language_preference.dart';
 import '../core/providers/appearance_provider.dart';
 import '../core/services/firebase_environment.dart';
 import '../core/theme/app_theme_engine.dart';
@@ -20,6 +22,9 @@ class NexuApp extends ConsumerWidget {
 
     return MaterialApp.router(
       title: AppConstants.appName,
+      locale: ref.watch(languagePreferenceProvider).asData?.value?.locale,
+      localizationsDelegates: AppStrings.delegates,
+      supportedLocales: AppStrings.supportedLocales,
 
       debugShowCheckedModeBanner: false,
 

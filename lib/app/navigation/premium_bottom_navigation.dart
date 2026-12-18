@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/localization/app_strings.dart';
 import '../../core/providers/appearance_provider.dart';
 import '../../core/theme/app_design_style.dart';
 import '../../core/theme/app_theme_context.dart';
@@ -72,6 +73,7 @@ class PremiumBottomNavigation extends ConsumerWidget {
               child: Row(
                 children: List.generate(destinations.length, (index) {
                   final destination = destinations[index];
+                  final label = AppStrings.of(context).text(destination.label);
 
                   final selected = selectedIndex == index;
 
@@ -79,7 +81,7 @@ class PremiumBottomNavigation extends ConsumerWidget {
                     child: Semantics(
                       selected: selected,
                       button: true,
-                      label: destination.label,
+                      label: label,
 
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
@@ -129,10 +131,9 @@ class PremiumBottomNavigation extends ConsumerWidget {
                               const SizedBox(height: 5),
 
                               Text(
-                                destination.label,
-
-                                maxLines: 1,
-
+                                label,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
 
                                 style: TextStyle(

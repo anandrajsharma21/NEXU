@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/localization/language_picker.dart';
 import '../../../app/router/app_routes.dart';
 import '../../../core/utils/app_validators.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -206,6 +207,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
             const SizedBox(height: 20),
 
+            const LanguagePicker(),
             // SECURITY INFORMATION
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
