@@ -1,4 +1,5 @@
 import '../../../core/utils/india_business_time.dart';
+import '../../finance/domain/utils/money_utils.dart';
 
 typedef GstPostalDetails = ({String locality, int pin});
 typedef GstRoadTransport = ({
@@ -22,10 +23,26 @@ Map<String, Object?> gstPortalRequest(
       'Choose an issued GST invoice for a registered buyer.',
     );
   }
-  final buyerGstin = gst['buyerGstin'] as String?;
-  if (gst['deliveryAddress'] != gst['buyerAddress'] ||
+  final buyerGstin = gst['buyerGstin'];
+  final supplyState = gst['stateCode'];
+  final supplierState = gst['supplierState'];
+  final sellerGstin = gst['sellerGstin'];
+  final gstinPattern = RegExp(r'^\d{2}[0-9A-Z]{13}$');
+  if (supplierState is! String ||
+      sellerGstin is! String ||
+      !gstinPattern.hasMatch(sellerGstin) ||
+      !sellerGstin.startsWith(supplierState) ||
+      supplierState.length != 2 ||
+      supplyState is! String ||
+      !RegExp(r'^\d{2}$').hasMatch(supplyState) ||
       (buyerGstin != null &&
-          !buyerGstin.startsWith(gst['stateCode'] as String))) {
+          (buyerGstin is! String || !gstinPattern.hasMatch(buyerGstin)))) {
+    throw const FormatException(
+      'Check the GST registrations and place of supply.',
+    );
+  }
+  if (gst['deliveryAddress'] != gst['buyerAddress'] ||
+      (buyerGstin is String && !buyerGstin.startsWith(supplyState))) {
     throw const FormatException(
       'This export requires the billing and delivery addresses in the same place of supply.',
     );
@@ -57,8 +74,9 @@ Map<String, Object?> gstPortalRequest(
     };
   }
 
-  final documentNumber = invoice['invoiceNumber'] as String;
-  if (!RegExp(r'^[A-Z1-9][A-Z0-9/\-]{0,15}$').hasMatch(documentNumber)) {
+  final documentNumber = invoice['invoiceNumber'];
+  if (documentNumber is! String ||
+      !RegExp(r'^[A-Z1-9][A-Z0-9/\-]{0,15}$').hasMatch(documentNumber)) {
     throw const FormatException(
       'The invoice number is outside the portal format.',
     );
@@ -69,13 +87,27 @@ Map<String, Object?> gstPortalRequest(
       isUtc: true,
     ),
   ).toIso8601String().substring(0, 10).split('-').reversed.join('/');
-  final lines = (invoice['lines'] as List).cast<Map>();
-  final taxLines = (gst['lines'] as List).cast<Map>();
-  if (lines.isEmpty || taxLines.length != lines.length) {
+  final snapshotLines = invoice['lines'];
+  final snapshotTaxLines = gst['lines'];
+  if (snapshotLines is! List ||
+      snapshotTaxLines is! List ||
+      snapshotLines.isEmpty ||
+      snapshotTaxLines.length != snapshotLines.length ||
+      snapshotLines.any((line) => line is! Map) ||
+      snapshotTaxLines.any((line) => line is! Map)) {
     throw const FormatException(
       'The original GST line details are incomplete.',
     );
   }
+  final lines = snapshotLines.cast<Map>();
+  final taxLines = snapshotTaxLines.cast<Map>();
+  final interstate = supplyState != supplierState;
+  if (gst['interstate'] != null && gst['interstate'] != interstate) {
+    throw const FormatException(
+      'Check the place of supply on the GST invoice.',
+    );
+  }
+  _checkSnapshotTotals(invoice, gst, lines, taxLines, interstate: interstate);
   double rupees(Object? minor) => (minor as num) / 100;
   final vehicle = road?.vehicle.trim().toUpperCase();
   if (road != null &&
@@ -88,21 +120,15 @@ Map<String, Object?> gstPortalRequest(
     'seller',
     invoice['sellerName'],
     seller,
-    gst['supplierState'] as String,
+    supplierState,
   );
-  final buyerDetails = party(
-    'buyer',
-    invoice['buyerName'],
-    buyer,
-    gst['stateCode'] as String,
-  );
+  final buyerDetails = party('buyer', invoice['buyerName'], buyer, supplyState);
   if (standaloneEway) {
     if (road == null) {
       throw const FormatException('Enter road transport details.');
     }
     final fromState = int.parse(sellerDetails['Stcd'] as String);
     final toState = int.parse(buyerDetails['Stcd'] as String);
-    final interstate = gst['interstate'] == true;
     return {
       'supplyType': 'O',
       'subSupplyType': '1',
@@ -191,4 +217,62 @@ Map<String, Object?> gstPortalRequest(
         'VehType': road.overDimensional ? 'O' : 'R',
       },
   };
+}
+
+void _checkSnapshotTotals(
+  Map invoice,
+  Map gst,
+  List<Map> lines,
+  List<Map> taxLines, {
+  required bool interstate,
+}) {
+  const error = FormatException(
+    'The original invoice amounts or GST tax heads do not reconcile.',
+  );
+  BigInt amount(Object? value) {
+    if (value is! int || value < 0 || value > MoneyUtils.maxMinorUnits) {
+      throw error;
+    }
+    return BigInt.from(value);
+  }
+
+  final totals = {
+    for (final key in [
+      'taxableMinor',
+      'cgstMinor',
+      'localMinor',
+      'igstMinor',
+      'totalMinor',
+    ])
+      key: BigInt.zero,
+  };
+  for (final (index, tax) in taxLines.indexed) {
+    final line = lines[index];
+    final gross = amount(line['unitPriceMinor']) * amount(line['quantity']);
+    final taxable = amount(tax['taxableMinor']);
+    final cgst = amount(tax['cgstMinor']);
+    final local = amount(tax['localMinor']);
+    final igst = amount(tax['igstMinor']);
+    if (line['quantity'] == 0 ||
+        (tax['productId'] != null && tax['productId'] != line['productId']) ||
+        taxable + amount(line['discountMinor']) != gross ||
+        taxable + cgst + local + igst != amount(tax['totalMinor']) ||
+        (interstate
+            ? cgst != BigInt.zero || local != BigInt.zero
+            : igst != BigInt.zero)) {
+      throw error;
+    }
+    for (final key in totals.keys) {
+      totals[key] = totals[key]! + amount(tax[key]);
+    }
+  }
+  final taxTotal =
+      totals['cgstMinor']! + totals['localMinor']! + totals['igstMinor']!;
+  if (amount(invoice['totalMinor']) != totals['totalMinor'] ||
+      (invoice['taxMinor'] != null &&
+          amount(invoice['taxMinor']) != taxTotal) ||
+      (gst['taxMinor'] != null && amount(gst['taxMinor']) != taxTotal) ||
+      totals.entries.any((entry) => amount(gst[entry.key]) != entry.value)) {
+    throw error;
+  }
 }

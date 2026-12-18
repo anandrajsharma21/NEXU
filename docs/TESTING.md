@@ -39,6 +39,10 @@ The Android emulator and Windows app signed in to the registered-buyer demo work
 
 The GSTR-2B review checkpoint passed Flutter analysis, all 418 Flutter tests, and Android and web debug builds. The review dialog keeps both actions reachable in light and dark themes at 320, 360, 390, 768, 1024, 1280 and 1920 px with 2.0× text. Chrome at 390 px imported two synthetic B2B bills through the file picker, matched them against `demo-nexu`, showed their follow-up counts and downloaded the CSV with all four tax heads. The signed debug APK installed and launched on the Android emulator.
 
+## IRP and e-way bill request checks
+
+Both JSON exports check that original line amounts, discounts, tax heads and document totals reconcile before preparing a request. The regression covers valid exports and rejects incorrect invoice totals, discounts, header tax amounts and local invoices with interstate tax. All 419 Flutter tests passed, including 41 invoice and GST tests. The Android debug APK built successfully and its v2 signature verified. External submission and acknowledgment verification require the GST sandbox.
+
 ## Android test APK over USB
 
 Build the debug app with local demo services and a loopback host. Start the Firebase emulators on the development machine and use an emulator account with a workspace and a low-stock product.

@@ -90,6 +90,60 @@ void main() {
     },
   );
 
+  test('both portal exports reject inconsistent original invoice amounts', () {
+    final invoice = {
+      'status': 'issued',
+      'invoiceNumber': 'T/2026/00000001',
+      'issuedAt': DateTime.utc(2026, 12, 14).millisecondsSinceEpoch,
+      'sellerName': 'Legal supplier',
+      'buyerName': 'Registered buyer',
+      'totalMinor': 11800,
+      'taxMinor': 1800,
+      'gst': document,
+      'lines': [
+        {'quantity': 2, 'unitPriceMinor': 5500, 'discountMinor': 1000},
+      ],
+    };
+    for (final standalone in [false, true]) {
+      Map<String, Object?> prepare(Map snapshot) => gstPortalRequest(
+        snapshot,
+        seller: (locality: 'Thane', pin: 400601),
+        buyer: (locality: 'Mumbai', pin: 400001),
+        road: (distance: 30, vehicle: 'MH01AB1234', overDimensional: false),
+        standaloneEway: standalone,
+      );
+      expect(prepare(invoice), isNotEmpty);
+      for (final snapshot in [
+        {...invoice, 'totalMinor': 11801},
+        {...invoice, 'taxMinor': 1801},
+        {
+          ...invoice,
+          'gst': {...document, 'cgstMinor': 901},
+        },
+        {
+          ...invoice,
+          'lines': [
+            {'quantity': 2, 'unitPriceMinor': 5500, 'discountMinor': 999},
+          ],
+        },
+        {
+          ...invoice,
+          'gst': {
+            ...document,
+            'cgstMinor': 0,
+            'localMinor': 0,
+            'igstMinor': 1800,
+            'lines': [
+              {...line, 'cgstMinor': 0, 'localMinor': 0, 'igstMinor': 1800},
+            ],
+          },
+        },
+      ]) {
+        expect(() => prepare(snapshot), throwsFormatException);
+      }
+    }
+  });
+
   test('reads portal B2B data and exports amounts for human ITC review', () {
     final statement = readGstr2b(
       jsonEncode({
