@@ -3,7 +3,7 @@ import {
 } from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {validateId} from "../finance/finance.paths";
-import {supplierBillKey} from "../purchases/purchase.bill";
+import {isSupplierBillDate, supplierBillKey} from "../purchases/purchase.bill";
 
 export async function reviewInputCredit(
   tx: Transaction, organization: DocumentSnapshot, input: unknown
@@ -16,14 +16,16 @@ export async function reviewInputCredit(
     throw new HttpsError("invalid-argument", "Check the workspace GSTIN.");
   }
   const records = rows.map((row) => {
-    const {supplierGstin, number, totalMinor, taxMinor} = row ?? {};
-    return {supplierGstin, number, totalMinor, taxMinor};
+    const {supplierGstin, number, totalMinor, taxMinor, billDate} = row ?? {};
+    return {supplierGstin, number, totalMinor, taxMinor, billDate};
   });
   for (const record of records) {
     if (typeof record.supplierGstin !== "string" ||
         !/^[0-9A-Z]{15}$/.test(record.supplierGstin) ||
         typeof record.number !== "string" ||
         !record.number.trim() || record.number.length > 40 ||
+        (record.billDate !== undefined &&
+          !isSupplierBillDate(record.billDate)) ||
         ![record.totalMinor, record.taxMinor].every((value) =>
           Number.isSafeInteger(value) && value >= 0) ||
         record.taxMinor > record.totalMinor) {
@@ -68,10 +70,17 @@ export async function reviewInputCredit(
     const ledgerTotalMinor = purchase.get("totalMinor");
     const ledgerTaxMinor = purchase.get("taxMinor");
     const returnedMinor = purchase.get("returnedMinor") ?? 0;
+    const ledgerBillDate = purchase.get("billDate");
+    const hasLedgerBillDate = isSupplierBillDate(ledgerBillDate);
+    const billDateMatch = record.billDate && hasLedgerBillDate ?
+      (record.billDate === ledgerBillDate ? "match" : "mismatch") :
+      "unverified";
     return {status: returnedMinor > 0 ? "return-review" :
       (ledgerTotalMinor === record.totalMinor &&
       ledgerTaxMinor === record.taxMinor ? "amounts-match" : "amounts-differ"),
     ledgerTotalMinor: ledgerTotalMinor ?? null,
-    ledgerTaxMinor: ledgerTaxMinor ?? null, returnedMinor};
+    ledgerTaxMinor: ledgerTaxMinor ?? null, returnedMinor,
+    ledgerBillDate: hasLedgerBillDate ? ledgerBillDate : null,
+    billDateMatch};
   });
 }

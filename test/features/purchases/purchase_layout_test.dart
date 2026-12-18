@@ -354,9 +354,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sample item').last);
     await tester.pumpAndSettle();
-    final cost = find.widgetWithText(TextField, 'Unit cost (₹)');
+    final cost = find.widgetWithText(TextField, 'Unit cost before GST (₹)');
     await tester.ensureVisible(cost);
     await tester.enterText(cost, '12.05');
+    final rate = find.widgetWithText(TextField, 'GST rate (%)');
+    await tester.ensureVisible(rate);
+    await tester.enterText(rate, '18.25');
     for (final width in [
       320.0,
       360.0,
@@ -371,6 +374,7 @@ void main() {
       tester.view.physicalSize = Size(width, 720);
       await tester.pumpAndSettle();
       expect(find.text('12.05'), findsOneWidget);
+      expect(find.text('18.25'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'width $width');
     }
     final add = find.text('Add product');
@@ -378,6 +382,7 @@ void main() {
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.textContaining('₹12.05'), findsOneWidget);
+    expect(find.textContaining('18.25% GST'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -267,6 +267,7 @@ class _InvoiceHistoryState extends ConsumerState<_InvoiceHistory> {
                 for (final key in [
                   'supplierGstin',
                   'number',
+                  'billDate',
                   'totalMinor',
                   'taxMinor',
                 ])

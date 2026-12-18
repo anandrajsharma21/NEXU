@@ -8,7 +8,7 @@ import {catalogueProduct} from "../inventory/inventory.catalogue";
 import {calculateStock} from "../inventory/inventory.balance";
 import {cartTotals} from "../sales/sales.cart";
 import {purchaseLines} from "./purchase.totals";
-import {supplierBillKey} from "./purchase.bill";
+import {isSupplierBillDate, supplierBillKey} from "./purchase.bill";
 
 function assertPurchaseAccess(
   orgId: string, uid: string, org: DocumentSnapshot, member: DocumentSnapshot,
@@ -121,7 +121,7 @@ async function recordPurchase(request: CallableRequest, ordering: boolean) {
   const d = request.data;
   if (!d || typeof d !== "object" || Array.isArray(d) ||
       Object.keys(d).some((k) => !["organizationId", "requestId",
-        "supplierId", "lines", "accountId", "reference", "orderId"]
+        "supplierId", "lines", "accountId", "reference", "orderId", "billDate"]
         .includes(k))) {
     throw new HttpsError("invalid-argument", "Invalid purchase.");
   }
@@ -133,6 +133,10 @@ async function recordPurchase(request: CallableRequest, ordering: boolean) {
   if (ordering && (accountId || orderId)) {
     throw new HttpsError("invalid-argument", "Invalid order details.");
   }
+  const billDate = d.billDate;
+  if (billDate !== undefined && (ordering || !isSupplierBillDate(billDate))) {
+    throw new HttpsError("invalid-argument", "Invalid supplier bill date.");
+  }
   if (typeof d.reference !== "string" || !d.reference.trim() ||
       d.reference.trim().length > 200) {
     throw new HttpsError("invalid-argument", "Supplier reference required.");
@@ -141,7 +145,8 @@ async function recordPurchase(request: CallableRequest, ordering: boolean) {
   const totals = cartTotals(lines);
   const id = purchaseId(uid, requestId, ordering);
   const fingerprint = inventoryKey([supplierId, lines, accountId,
-    d.reference.trim(), ...(orderId ? [orderId] : [])]);
+    d.reference.trim(), ...(orderId ? [orderId] : []),
+    ...(billDate ? [{billDate}] : [])]);
   const org = db.collection("organizations").doc(orgId);
   const purchase = org.collection("purchases").doc(id);
   const supplier = org.collection("suppliers").doc(supplierId);
@@ -241,6 +246,7 @@ async function recordPurchase(request: CallableRequest, ordering: boolean) {
     if (orderRef) tx.update(orderRef, {status: "fulfilled", receiptId: id});
     tx.create(purchase, {organizationId: orgId, supplierId,
       ...(orderId ? {orderId} : {}),
+      ...(billDate ? {billDate} : {}),
       reference: d.reference.trim(), lines, ...totals, fingerprint,
       status: "received", paidMinor: paid,
       outstandingMinor: totals.totalMinor - paid,

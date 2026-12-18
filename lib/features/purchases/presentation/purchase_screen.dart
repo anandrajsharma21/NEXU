@@ -65,7 +65,9 @@ class _PurchaseBody extends ConsumerStatefulWidget {
 class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
   final lines = <Map<String, Object?>>[];
   String? supplier, product, account;
+  DateTime? billDate;
   String quantity = '1', cost = '', reference = '';
+  String gstRate = '';
   String message = '';
   Map<String, Object?>? pending;
   bool busy = false;
@@ -82,6 +84,19 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
   bool get canStartReceipt => _canStart(_Attempt.receipt);
 
   _Attempt get entryAttempt => ordering ? _Attempt.order : _Attempt.receipt;
+
+  String _billDateLabel(BuildContext context, DateTime? date) => date == null
+      ? 'Supplier invoice date (optional)'
+      : 'Supplier invoice date · ${MaterialLocalizations.of(context).formatCompactDate(date)}';
+
+  Future<DateTime?> _pickBillDate(BuildContext context, DateTime? date) =>
+      showDatePicker(
+        context: context,
+        initialDate: date ?? DateTime.now(),
+        firstDate: DateTime(2000),
+        lastDate: DateTime.now(),
+        helpText: 'Supplier invoice date',
+      );
 
   bool _allowed(_Attempt attempt) =>
       ref.read(inventoryScopeProvider) == widget.scope &&
@@ -183,6 +198,8 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
         'supplierId': supplier,
         'lines': List.of(lines),
         'reference': reference.trim(),
+        if (!ordering && billDate != null)
+          'billDate': billDate!.toIso8601String().substring(0, 10),
         if (!ordering && finance && account != null) 'accountId': account,
         'requestId': ref.read(inventoryRepositoryProvider).newId(widget.scope),
       };
@@ -197,6 +214,7 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
         setState(() {
           pending = null;
           lines.clear();
+          if (!ordering) billDate = null;
           message = ordering ? 'Purchase order created.' : 'Purchase received.';
         });
       }
@@ -270,16 +288,38 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
   Future<void> receiveOrder(Map<String, dynamic> order) async {
     if (!canStartReceipt) return;
     var bill = '';
+    DateTime? receivedBillDate;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Receive full order'),
         scrollable: true,
-        content: TextField(
-          decoration: const InputDecoration(
-            labelText: 'Supplier bill reference',
+        content: StatefulBuilder(
+          builder: (context, update) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Supplier bill reference',
+                ),
+                onChanged: (value) => bill = value.trim(),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () async {
+                  final selected = await _pickBillDate(
+                    context,
+                    receivedBillDate,
+                  );
+                  if (context.mounted && selected != null) {
+                    update(() => receivedBillDate = selected);
+                  }
+                },
+                child: Text(_billDateLabel(context, receivedBillDate)),
+              ),
+            ],
           ),
-          onChanged: (value) => bill = value.trim(),
         ),
         actions: [
           TextButton(
@@ -311,6 +351,8 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
       'orderId': order['id'],
       'supplierId': order['supplierId'],
       'reference': bill,
+      if (receivedBillDate != null)
+        'billDate': receivedBillDate!.toIso8601String().substring(0, 10),
       'requestId': ref.read(inventoryRepositoryProvider).newId(widget.scope),
       'lines': [
         for (final line in (order['lines'] as List).cast<Map>())
@@ -652,12 +694,23 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
                     TextField(
                       enabled: !locked,
                       decoration: const InputDecoration(
-                        labelText: 'Unit cost (₹)',
+                        labelText: 'Unit cost before GST (₹)',
                       ),
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
                       onChanged: (v) => cost = v,
+                    ),
+                    TextField(
+                      enabled: !locked,
+                      decoration: const InputDecoration(
+                        labelText: 'GST rate (%)',
+                        hintText: '0',
+                      ),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (value) => gstRate = value.trim(),
                     ),
                   ],
                 ),
@@ -667,6 +720,15 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
                       : () {
                           final q = int.tryParse(quantity);
                           final c = MoneyUtils.tryFromMajorUnits(cost);
+                          final rate = MoneyUtils.tryFromMajorUnits(
+                            gstRate.isEmpty ? '0' : gstRate,
+                          );
+                          if (rate == null || rate < 0 || rate > 10000) {
+                            setState(
+                              () => message = 'Enter a GST rate from 0 to 100 with up to two decimal places.',
+                            );
+                            return;
+                          }
                           if (product == null ||
                               q == null ||
                               q <= 0 ||
@@ -685,7 +747,7 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
                               'quantity': q,
                               'unitCostMinor': c,
                               'discountMinor': 0,
-                              'taxBasisPoints': 0,
+                              'taxBasisPoints': rate,
                             }),
                           );
                         },
@@ -703,7 +765,7 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
                           'Selected product',
                     ),
                     subtitle: Text(
-                      "${line['quantity']} units · ${MoneyUtils.format(line['unitCostMinor'] as int)} per unit",
+                      "${line['quantity']} units · ${MoneyUtils.format(line['unitCostMinor'] as int)} per unit · ${MoneyUtils.rupeeInput(line['taxBasisPoints'] as int)}% GST",
                     ),
                     trailing: IconButton(
                       tooltip: 'Remove product',
@@ -722,6 +784,30 @@ class _PurchaseBodyState extends ConsumerState<_PurchaseBody> {
                   ),
                   onChanged: (v) => reference = v,
                 ),
+                if (!ordering) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: locked
+                        ? null
+                        : () async {
+                            final selected = await _pickBillDate(
+                              context,
+                              billDate,
+                            );
+                            if (mounted && selected != null) {
+                              setState(() => billDate = selected);
+                            }
+                          },
+                    child: Text(_billDateLabel(context, billDate)),
+                  ),
+                  if (billDate != null)
+                    TextButton(
+                      onPressed: locked
+                          ? null
+                          : () => setState(() => billDate = null),
+                      child: const Text('Clear invoice date'),
+                    ),
+                ],
                 if (private && !ordering)
                   picker(
                     'Payment account (optional)',

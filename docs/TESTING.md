@@ -24,6 +24,11 @@ On 17 December 2026, the Android debug app on a 360 dp emulator and the Windows 
 The 18 December checks exercised the GST request dialogs and switched to Urdu and back in the native apps. Windows passed the Google credential handoff with a synthetic Firebase Auth emulator identity. The Android Google credential probe returned a network error. Live Google sign-in and external GST sandbox submission are separate checks. See the [Auth emulator guide](https://firebase.google.com/docs/emulator-suite/connect_auth) and [GST sandbox provider directory](https://tutorial.gst.gov.in/downloads/news/e-invoice_api_integration_guide_irps.pdf).
 
 If the CLI times out discovering Functions during startup, set `FUNCTIONS_DISCOVERY_TIMEOUT=90` for the emulator command and rerun it. The CI workflow uses this discovery timeout.
+
+## Purchase GST reconciliation checkpoint
+
+Flutter analysis reported no issues and all 415 Flutter tests passed. The purchase entry regression checks decimal GST input at nine viewport widths with 2.0× text. The two GSTR-2B tests passed on the `demo-nexu` Firestore emulator, covering tenant and role restrictions, date and amount mismatches, legacy receipts, purchase returns, and retrying a taxable purchase without receiving stock twice. The Functions type check and lint and the Android debug APK build also passed.
+
 ## Android test APK over USB
 
 Build the debug app with local demo services and a loopback host. Start the Firebase emulators on the development machine and use an emulator account with a workspace and a low-stock product.

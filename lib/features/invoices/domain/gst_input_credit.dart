@@ -88,6 +88,7 @@ InputCreditStatement readGstr2b(String json) {
         'supplierGstin': supplierGstin,
         'number': number,
         'date': invoice['dt'],
+        'billDate': _gstr2bBillDate(invoice['dt'] as String),
         'totalMinor': total,
         'taxMinor': tax,
         'portalAvailability': _statementText(invoice['itcavl']).toUpperCase(),
@@ -113,17 +114,32 @@ InputCreditStatement readGstr2b(String json) {
 
 String _statementText(Object? value) => value is String ? value.trim() : '';
 
+String _gstr2bBillDate(String date) {
+  final match = RegExp(r'^(\d{2})[-/](\d{2})[-/](\d{4})$').firstMatch(date);
+  final iso = match == null ? date : '${match[3]}-${match[2]}-${match[1]}';
+  final parsed = DateTime.tryParse(iso);
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(iso) ||
+      parsed == null ||
+      parsed.toIso8601String().substring(0, 10) != iso) {
+    throw const FormatException('The B2B statement has an invalid bill date.');
+  }
+  return iso;
+}
+
 String _creditFollowUp(Map bill, Map match) => switch ((
   bill['portalAvailability'],
   bill['reverseCharge'],
   match['status'],
+  match['billDateMatch'],
 )) {
-  ('N', _, _) => 'Exclude from claim. GST Portal marks credit unavailable',
-  (_, 'Y', _) => 'Review separately. Confirm reverse-charge tax payment',
-  (_, _, 'return-review') => 'Review supplier return and credit note',
-  (_, _, 'amounts-differ') => 'Reconcile purchase and statement amounts',
-  (_, _, 'unmatched') => 'Locate the purchase before considering credit',
-  ('Y', 'N', 'amounts-match') =>
+  ('N', _, _, _) => 'Exclude from claim. GST Portal marks credit unavailable',
+  (_, 'Y', _, _) => 'Review separately. Confirm reverse-charge tax payment',
+  (_, _, 'return-review', _) => 'Review supplier return and credit note',
+  (_, _, 'amounts-differ', _) => 'Reconcile purchase and statement amounts',
+  (_, _, 'unmatched', _) => 'Locate the purchase before considering credit',
+  (_, _, _, 'mismatch') =>
+    'Reconcile the supplier invoice date before claiming',
+  ('Y', 'N', 'amounts-match', _) =>
     'Confirm statutory eligibility before claiming',
   _ => 'Review statement availability and reverse-charge details',
 };
@@ -149,6 +165,8 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
       'Purchase total (INR)',
       'Purchase tax (INR)',
       'Purchase returns (INR)',
+      'Purchase bill date',
+      'Date check',
       'Review result',
       'ITC follow-up',
     ],
@@ -167,7 +185,18 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
         amount(matches[index]['ledgerTotalMinor']),
         amount(matches[index]['ledgerTaxMinor']),
         amount(matches[index]['returnedMinor']),
+        matches[index]['ledgerBillDate'],
+        switch (matches[index]['billDateMatch']) {
+          'match' => 'Dates agree',
+          'mismatch' => 'Dates differ',
+          'unverified' => 'No recorded date to compare',
+          _ => '',
+        },
         switch (matches[index]['status']) {
+          'amounts-match' when matches[index]['billDateMatch'] == 'match' =>
+            'Amounts and dates agree. Verify tax heads',
+          'amounts-match' when matches[index]['billDateMatch'] == 'mismatch' =>
+            'Amounts agree. Bill dates differ',
           'amounts-match' => 'Amounts agree. Verify date and tax heads',
           'amounts-differ' => 'Amounts differ',
           'return-review' => 'Review supplier return and credit note',

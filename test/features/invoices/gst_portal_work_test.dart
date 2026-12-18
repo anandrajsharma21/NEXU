@@ -117,6 +117,7 @@ void main() {
       }),
     );
     expect(statement.bills.single['taxMinor'], 1800);
+    expect(statement.bills.single['billDate'], '2026-12-13');
     final csv = inputCreditReviewCsv(statement, [
       {
         'status': 'amounts-match',
@@ -127,6 +128,15 @@ void main() {
     expect(csv, contains('Verify date and tax heads'));
     expect(csv, contains('Confirm statutory eligibility before claiming'));
     expect(csv, contains('"Sections outside this B2B review","cdnr"'));
+    final mismatch = inputCreditReviewCsv(statement, [
+      {
+        'status': 'amounts-match',
+        'billDateMatch': 'mismatch',
+        'ledgerBillDate': '2026-12-12',
+      },
+    ]);
+    expect(mismatch, contains('"2026-12-12","Dates differ"'));
+    expect(mismatch, contains('Reconcile the supplier invoice date'));
   });
 
   test('GSTR-2B review flags blocked, reverse-charge and unresolved bills', () {
