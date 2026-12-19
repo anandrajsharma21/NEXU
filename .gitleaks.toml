@@ -1,0 +1,22 @@
+title = "NEXU Secret Scanning Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Firebase public client API key declarations"
+condition = "AND"
+regexTarget = "line"
+
+paths = [
+    '''(^|[/\\])android[/\\]app[/\\]google-services\.json$''',
+    '''(^|[/\\])android[/\\]app[/\\]src[/\\]beta[/\\]google-services\.json$''',
+    '''(^|[/\\])lib[/\\]firebase_options\.dart$''',
+    '''(^|[/\\])lib[/\\]firebase_options_beta\.dart$''',
+    '''(^|[/\\])lib[/\\]firebase_options_beta_desktop\.dart$'''
+]
+
+regexes = [
+    '''^\s*"current_key"\s*:\s*"AIza[0-9A-Za-z_-]{35}"\s*,?\s*$''',
+    '''^\s*apiKey:\s*'AIza[0-9A-Za-z_-]{35}'\s*,?\s*$'''
+]

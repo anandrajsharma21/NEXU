@@ -65,4 +65,4 @@ jobs:
           tar -xzf "$archive" gitleaks
           mkdir scanned-source
           git -C "$GITHUB_WORKSPACE" archive HEAD | tar -x -C scanned-source
-          ./gitleaks dir scanned-source --redact=100 --no-banner
+          ./gitleaks dir scanned-source --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact=100 --no-banner
