@@ -7,7 +7,7 @@
 [![Firebase](https://img.shields.io/badge/Firebase-Emulator%20Suite-FF9100)](https://firebase.google.com/docs/emulator-suite)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Functions-3178C6)](https://www.typescriptlang.org/)
 
-NEXU is an open-source, cross-platform enterprise resource planning (ERP) and business management platform built with Flutter and Firebase. Its goal is to give retailers, entrepreneurs, and growing organizations one workspace for day-to-day operations and financial records, with consistent workflows across mobile and desktop.
+NEXU is an open-source, cross-platform enterprise resource planning (ERP) and business management platform built with Flutter and Firebase. Its goal is to give retailers, entrepreneurs, and growing organizations one workspace for day-to-day operations and financial records, with consistent workflows across mobile and desktop
 
 **Status:** Active development. The public release is intended for local evaluation and contributions using synthetic data. Current financial workflows use INR. See [known limitations](docs/KNOWN_ISSUES.md) and the [roadmap](docs/ROADMAP.md) for unfinished work.
 
