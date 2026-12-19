@@ -8,17 +8,21 @@ class GstInputCreditDialog extends StatelessWidget {
     super.key,
     required this.statement,
     required this.summary,
+    this.statementOnly = false,
   });
 
   final InputCreditStatement statement;
   final Map<InputCreditFollowUp, int> summary;
+  final bool statementOnly;
 
   @override
   Widget build(BuildContext context) {
     final period = statement.period;
     final billCount = statement.bills.length;
     return AppFormDialog(
-      title: 'GSTR-2B purchase review',
+      title: statementOnly
+          ? 'GSTR-2B statement review'
+          : 'GSTR-2B purchase review',
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -29,6 +33,12 @@ class GstInputCreditDialog extends StatelessWidget {
           Text(
             'Reviewed $billCount ${billCount == 1 ? 'B2B bill' : 'B2B bills'}',
           ),
+          if (statementOnly) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'This review uses the uploaded file. Purchase matching and eligibility checks are separate steps.',
+            ),
+          ],
           const SizedBox(height: 8),
           const Text(
             'Verify the supplier invoice and eligibility before claiming credit.',

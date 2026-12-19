@@ -43,6 +43,10 @@ The GSTR-2B review checkpoint passed Flutter analysis, all 418 Flutter tests, an
 
 Both JSON exports check that original line amounts, discounts, tax heads and document totals reconcile before preparing a request. The regression covers valid exports and rejects incorrect invoice totals, discounts, header tax amounts and local invoices with interstate tax. All 419 Flutter tests passed, including 41 invoice and GST tests. The Android debug APK built successfully and its v2 signature verified. External submission and acknowledgment verification require the GST sandbox.
 
+## Local GSTR-2B file review
+
+Flutter analysis reported no issues and all 420 Flutter tests passed. The subsequent run of all 42 invoice and GST tests covers selecting a statement and exporting its CSV while invoice history is unavailable. The export preserves the portal tax heads, leaves purchase figures blank, and marks comparison as pending.
+
 ## Android test APK over USB
 
 Build the debug app with local demo services and a loopback host. Start the Firebase emulators on the development machine and use an emulator account with a workspace and a low-stock product.

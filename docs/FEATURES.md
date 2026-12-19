@@ -22,6 +22,8 @@ Enter the unit cost before GST and the GST percentage when adding a purchase lin
 
 Under **Invoices → GST reports → Match GSTR-2B purchases**, import the portal JSON and review the B2B bill counts by follow-up. The dialog lists sections that need a separate review. Save the detailed CSV to see the portal tax amount for each tax head, the purchase amounts, and the date and eligibility follow-up for every bill.
 
+Use **Review GSTR-2B file** to inspect the statement on your device. This action stays available when invoice history is unavailable. The CSV includes the portal tax heads and marks purchase comparison as pending. The file stays on the device and the review makes no writes.
+
 ## Ledger account names
 
 Owners and admins can rename accounts under **Accounting → Chart of accounts and trial balance**. Journal entries continue to use the same account IDs and classifications. The new name appears in the trial balance and is included in the owner’s Finance export.

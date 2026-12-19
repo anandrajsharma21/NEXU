@@ -1,13 +1,53 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexu/core/security/app_permission.dart';
+import 'package:nexu/features/inventory/data/inventory_repository.dart';
 import 'package:nexu/features/inventory/presentation/inventory_provider.dart';
 import 'package:nexu/features/invoices/presentation/invoice_screen.dart';
 import 'package:nexu/features/workspace/presentation/providers/workspace_provider.dart';
 
 void main() {
   const scope = (organizationId: 'demo', userId: 'owner');
+  testWidgets('imports and exports local GST when invoice history fails', (
+    tester,
+  ) async {
+    final originalPicker = FilePickerPlatform.instance;
+    final picker = _StatementPicker();
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          inventoryScopeProvider.overrideWithValue(scope),
+          inventoryRepositoryProvider.overrideWithValue(_SignedInInventory()),
+          hasPermissionProvider(AppPermission.cancelInvoice)
+              .overrideWithValue(true),
+          invoiceHistoryProvider(scope).overrideWith((_) async {
+            throw StateError('Hosted invoice service unavailable');
+          }),
+        ],
+        child: const MaterialApp(home: InvoiceScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Invoices unavailable'), findsOneWidget);
+    final action = find.text('Review GSTR-2B file');
+    expect(action.hitTestable(), findsOneWidget);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.text('GSTR-2B statement review'), findsOneWidget);
+    expect(find.text('Purchase comparison pending · 1'), findsOneWidget);
+    await tester.tap(find.text('Save review CSV'));
+    await tester.pumpAndSettle();
+    expect(picker.savedName, 'NEXU-GSTR-2B-statement-122026.csv');
+    expect(picker.csv, contains('"Purchase comparison pending"'));
+    expect(picker.csv, contains('"0.00","9.00","9.00","0.00"'));
+  });
   for (final mode in Brightness.values) {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets('GST reports fit in ${mode.name} at ${scale}x', (
@@ -197,5 +237,81 @@ void main() {
         expect(find.byType(AlertDialog), findsNothing);
       });
     }
+  }
+}
+
+class _SignedInInventory extends InventoryRepository {
+  @override
+  void check(InventoryScope scope) {
+    expect(scope, (organizationId: 'demo', userId: 'owner'));
+  }
+}
+
+final class _StatementFile extends PlatformFile {
+  final _data = utf8.encode('''
+{"gstin":"27AAPFU0939F1ZV","rtnprd":"122026","docdata":{"b2b":[
+  {"ctin":"27AAACR5055K1Z7","inv":[{"inum":"B-1","dt":"15-12-2026",
+  "val":118,"itcavl":"Y","rev":"N","cgst":9,"sgst":9}]}
+]}}
+''');
+
+  @override
+  String get name => 'statement.json';
+
+  @override
+  Uri get uri => Uri.file('/statement.json');
+
+  @override
+  Never get xFile => throw UnsupportedError('The fixture supplies bytes.');
+
+  @override
+  int lengthSync() => _data.length;
+
+  @override
+  Future<int> length() async => _data.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => _data;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(_data);
+}
+
+class _StatementPicker extends FilePickerPlatform {
+  String? savedName;
+  String? csv;
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => _StatementFile();
+
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    savedName = fileName;
+    csv = utf8.decode(bytes);
+    return Uri.file('/review.csv');
   }
 }

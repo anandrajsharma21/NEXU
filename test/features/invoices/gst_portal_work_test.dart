@@ -174,6 +174,14 @@ void main() {
     );
     expect(statement.bills.single['taxMinor'], 1800);
     expect(statement.bills.single['billDate'], '2026-12-13');
+    expect(inputCreditReviewSummary(statement), {
+      InputCreditFollowUp.purchaseComparisonPending: 1,
+    });
+    final local = inputCreditReviewCsv(statement);
+    expect(local, contains('"Purchase comparison pending"'));
+    expect(local, isNot(contains('Purchase not matched')));
+    expect(local, contains('"0.00","9.00","9.00","0.00"'));
+    expect(() => inputCreditReviewCsv(statement, []), throwsStateError);
     final csv = inputCreditReviewCsv(statement, [
       {
         'status': 'amounts-match',
@@ -254,6 +262,12 @@ void main() {
       InputCreditFollowUp.unavailable: 1,
       InputCreditFollowUp.reverseCharge: 1,
       InputCreditFollowUp.supplierReturn: 1,
+      InputCreditFollowUp.incomplete: 1,
+    });
+    expect(inputCreditReviewSummary(statement), {
+      InputCreditFollowUp.unavailable: 1,
+      InputCreditFollowUp.reverseCharge: 1,
+      InputCreditFollowUp.purchaseComparisonPending: 1,
       InputCreditFollowUp.incomplete: 1,
     });
   });

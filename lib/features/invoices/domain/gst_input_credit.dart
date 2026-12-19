@@ -46,6 +46,10 @@ enum InputCreditFollowUp {
   incomplete(
     'Statement details to review',
     'Review statement availability and reverse-charge details',
+  ),
+  purchaseComparisonPending(
+    'Purchase comparison pending',
+    'Compare the supplier bill with your purchases and verify eligibility',
   );
 
   const InputCreditFollowUp(this.label, this.action);
@@ -188,11 +192,11 @@ String _gstr2bBillDate(String date) {
   return iso;
 }
 
-InputCreditFollowUp _creditFollowUp(Map bill, Map match) => switch ((
+InputCreditFollowUp _creditFollowUp(Map bill, Map? match) => switch ((
   bill['portalAvailability'],
   bill['reverseCharge'],
-  match['status'],
-  match['billDateMatch'],
+  match?['status'],
+  match?['billDateMatch'],
 )) {
   ('N', _, _, _) => InputCreditFollowUp.unavailable,
   (_, 'Y', _, _) => InputCreditFollowUp.reverseCharge,
@@ -202,26 +206,31 @@ InputCreditFollowUp _creditFollowUp(Map bill, Map match) => switch ((
   (_, _, _, 'mismatch') => InputCreditFollowUp.dateMismatch,
   ('Y', 'N', 'amounts-match', 'match') => InputCreditFollowUp.verifyEligibility,
   ('Y', 'N', 'amounts-match', _) => InputCreditFollowUp.missingDate,
+  ('Y', 'N', _, _) when match == null =>
+    InputCreditFollowUp.purchaseComparisonPending,
   _ => InputCreditFollowUp.incomplete,
 };
 
 Map<InputCreditFollowUp, int> inputCreditReviewSummary(
-  InputCreditStatement statement,
-  List<Map> matches,
-) {
-  if (statement.bills.length != matches.length) {
+  InputCreditStatement statement, [
+  List<Map>? matches,
+]) {
+  if (matches != null && statement.bills.length != matches.length) {
     throw StateError('The purchase review is incomplete.');
   }
   final counts = <InputCreditFollowUp, int>{};
   for (final (index, bill) in statement.bills.indexed) {
-    final followUp = _creditFollowUp(bill, matches[index]);
+    final followUp = _creditFollowUp(bill, matches?[index]);
     counts.update(followUp, (count) => count + 1, ifAbsent: () => 1);
   }
   return counts;
 }
 
-String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
-  if (statement.bills.length != matches.length) {
+String inputCreditReviewCsv(
+  InputCreditStatement statement, [
+  List<Map>? matches,
+]) {
+  if (matches != null && statement.bills.length != matches.length) {
     throw StateError('The purchase review is incomplete.');
   }
   String amount(Object? minor) =>
@@ -247,7 +256,7 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
       'ITC follow-up',
       for (final label in inputCreditTaxHeads.values) 'Portal $label (INR)',
     ],
-    for (var index = 0; index < matches.length; index++)
+    for (var index = 0; index < statement.bills.length; index++)
       [
         statement.gstin,
         statement.period,
@@ -259,27 +268,28 @@ String inputCreditReviewCsv(InputCreditStatement statement, List<Map> matches) {
         statement.bills[index]['portalAvailability'],
         statement.bills[index]['portalReason'],
         statement.bills[index]['reverseCharge'],
-        amount(matches[index]['ledgerTotalMinor']),
-        amount(matches[index]['ledgerTaxMinor']),
-        amount(matches[index]['returnedMinor']),
-        matches[index]['ledgerBillDate'],
-        switch (matches[index]['billDateMatch']) {
+        amount(matches?[index]['ledgerTotalMinor']),
+        amount(matches?[index]['ledgerTaxMinor']),
+        amount(matches?[index]['returnedMinor']),
+        matches?[index]['ledgerBillDate'],
+        switch (matches?[index]['billDateMatch']) {
           'match' => 'Dates agree',
           'mismatch' => 'Dates differ',
           'unverified' => 'No recorded date to compare',
           _ => '',
         },
-        switch (matches[index]['status']) {
-          'amounts-match' when matches[index]['billDateMatch'] == 'match' =>
+        switch (matches?[index]['status']) {
+          'amounts-match' when matches?[index]['billDateMatch'] == 'match' =>
             'Amounts and dates agree. Verify tax heads',
-          'amounts-match' when matches[index]['billDateMatch'] == 'mismatch' =>
+          'amounts-match' when matches?[index]['billDateMatch'] == 'mismatch' =>
             'Amounts agree. Bill dates differ',
           'amounts-match' => 'Amounts agree. Verify date and tax heads',
           'amounts-differ' => 'Amounts differ',
           'return-review' => 'Review supplier return and credit note',
+          _ when matches == null => 'Purchase comparison pending',
           _ => 'Purchase not matched',
         },
-        _creditFollowUp(statement.bills[index], matches[index]).action,
+        _creditFollowUp(statement.bills[index], matches?[index]).action,
         for (final head in inputCreditTaxHeads.keys)
           amount((statement.bills[index]['taxHeads'] as Map?)?[head]),
       ],
