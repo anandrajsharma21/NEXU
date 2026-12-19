@@ -82,6 +82,24 @@ function guestUser() {
     .firestore();
 }
 
+test('workspace lifecycle state and archival are server controlled', async () => {
+  await seedOrganization();
+  const db = verifiedUser('owner001');
+  const org = doc(db, 'organizations', 'org001');
+  const lifecycle = doc(db, 'organizations', 'org001', 'workspaceLifecycle', 'current');
+  await assertSucceeds(getDoc(org));
+  await assertFails(updateDoc(org, {status: 'archived', updatedAt: serverTimestamp()}));
+  await assertFails(setDoc(lifecycle, {revision: 1}));
+  await assertFails(getDoc(lifecycle));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'organizations', 'org001'), {
+      status: 'archived', updatedAt: serverTimestamp(),
+    });
+  });
+  await assertFails(getDoc(org));
+  await assertFails(getDocs(collection(db, 'organizations', 'org001', 'products')));
+});
+
 // ============================================
 // 3. TEST DOCUMENT BUILDERS
 // ============================================
@@ -1348,6 +1366,7 @@ test('Posting recovery and category budget documents are server-only', async () 
     ['closedPurchaseReceipts', 'order-attempt'],
     ['closedPurchaseSettlements', 'payment-attempt'],
     ['closedSalesCollections', 'collection-attempt'],
+    ['closedSaleReturns', 'return-attempt'],
     ['monthlyExpenseBudgets', '2026-12', 'categoryBudgets', 'materials'],
   ].map((parts) => ['organizations', 'org001', ...parts]);
   await testEnv.withSecurityRulesDisabled(async (context) => {

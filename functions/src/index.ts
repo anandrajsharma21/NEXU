@@ -13,7 +13,7 @@ import {
 } from "./sales/sales.receivable";
 import {postSalesFinance} from "./sales/sales.finance";
 import {confirmRefund} from "./sales/sales.refund";
-import {returnSale} from "./sales/sales.return";
+import {resolveSaleReturn, returnSale} from "./sales/sales.return";
 import {voidInvoice} from "./invoices/invoice.void";
 import {createInvoice} from "./invoices/invoice.create";
 import {listInvoices} from "./invoices/invoice.list";
@@ -44,6 +44,9 @@ import {
 import {readSubscription} from "./workspace/workspace.subscription";
 import {exportWorkspace} from "./workspace/workspace.export";
 import {
+  getWorkspaceLifecycle, listArchivedWorkspaces, setWorkspaceArchived,
+} from "./workspace/workspace.lifecycle";
+import {
   listMembers, offerOwnership, resolveOwnership, updateMember,
 } from "./workspace/workspace.members";
 import * as warehouse from "./inventory/inventory.warehouse";
@@ -71,6 +74,9 @@ export const accountingResolveJournal = onCall(resolveJournal);
 export const accountingReverseJournal = onCall(reverseJournal);
 export const workspaceSubscription = onCall(readSubscription);
 export const workspaceExport = onCall(exportWorkspace);
+export const workspaceLifecycle = onCall(getWorkspaceLifecycle);
+export const workspaceListArchived = onCall(listArchivedWorkspaces);
+export const workspaceSetArchived = onCall(setWorkspaceArchived);
 export const workspaceListMembers = onCall(listMembers);
 export const workspaceUpdateMember = onCall(updateMember);
 export const workspaceOfferOwnership = onCall(offerOwnership);
@@ -118,6 +124,7 @@ export const employeeRoster = onCall(teamRoster);
 export const employeeUpdate = onCall(teamUpdate);
 
 export const salesReturn = onCall(returnSale);
+export const salesResolveReturn = onCall(resolveSaleReturn);
 
 export const salesConfirmRefund = onCall(confirmRefund);
 

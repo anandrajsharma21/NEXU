@@ -1,11 +1,13 @@
 # Database schema
 
-`users/{uid}` holds the private profile and preferred workspace. `users/{uid}/memberships/{orgId}` supports workspace discovery. The authoritative role and membership status live at `organizations/{orgId}/members/{uid}`.
+`users/{uid}` stores a private profile and default organization ID. `users/{uid}/memberships/{orgId}` is a discovery index. The authoritative role lives at `organizations/{orgId}/members/{uid}` and must agree with the organization's owner ID.
 
-Workspace-scoped collections store customer and supplier records, products, categories, warehouse stock, stock movements, sales, purchases, invoices, finance transactions and workforce records. Check the path helpers in [Functions source](../functions/src/) and the [Firestore rules](../firestore.rules) before adding a collection, client query or migration.
+Finance collections under an organization are `financialAccounts`, `financialTransactions`, `transactionCategories` and `financeAuditLogs`. Accounts include opening and current balances in minor units. Posted transactions include source account, optional destination or category, amount, currency, actor and timestamps. A compensating transaction links the original. Audit records store operation, target, actor, time and an intent fingerprint. Preserve IDs across retries and migrations.
 
-Money is stored as integer minor units. Posted Finance transactions keep their actor, timestamps and account references. Reversals preserve original postings and add linked compensating records. The manual accounting journal and its running balances are separate from operational Finance entries.
+Future schemas must use versioned migrations and verify backup and recovery against staging before changing production data.
 
-Product catalogue records expose a reduced set of inventory fields. Purchase cost and payroll information have narrower access. Use the published [rules](../firestore.rules), [indexes](../firestore.indexes.json) and [rules tests](../firestore-tests/) as the source of truth for access and query behavior.
+`organizations/{orgId}/financeWriteLimits/{uid}` is a server-only per-member write counter. A successful mutation updates it within the same transaction as the audit receipt and financial records.
 
-Use synthetic records and the local emulators to develop migrations and verify data changes.
+`invitations/{sha256(code)}` stores intended email, organization, inviter, role, expiration and resolution. Clients use callables to access this collection. `organizations/{orgId}/invitationLimits/{uid}` records the daily invitation count for the actor. Retention and deletion of resolved or expired invitation records need a lifecycle policy.
+
+`organizations/{orgId}/journals/{entryId}` stores posted INR journals with balanced debit and credit lines, the original actor, posting time and links between corrections. `organizations/{orgId}/journalBalances/{accountId}` stores cumulative integer totals for the manual chart. The callable commits the journal, its balance changes and its audit receipt in one transaction. Both collections are callable-only.

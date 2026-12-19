@@ -1,15 +1,53 @@
 {
   "project_info": {
-    "project_number": "123456789",
-    "project_id": "demo-nexu"
+    "project_number": "962349137645",
+    "project_id": "anandraj-nexu",
+    "storage_bucket": "anandraj-nexu.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:123456789:android:0000000000000000",
-        "android_client_info": { "package_name": "com.example.nexu" }
+        "mobilesdk_app_id": "1:962349137645:android:3ffbc4f3bc8ea2128756e4",
+        "android_client_info": {
+          "package_name": "com.example.nexu"
+        }
       },
-      "api_key": [ { "current_key": "demo-api-key" } ]
+      "oauth_client": [
+        {
+          "client_id": "962349137645-pf9ri6ch5v6f2l0il9skc77ivl7kct80.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.nexu",
+            "certificate_hash": "d67169b00ffdfc7af54b1f58270341703c5ef343"
+          }
+        },
+        {
+          "client_id": "962349137645-gvv0siv7kah9nu4bg5nbfajkta1ekav6.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAnErbTn6D44tI20JxJy2k096vNGuJBfKw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "962349137645-gvv0siv7kah9nu4bg5nbfajkta1ekav6.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "962349137645-ctcu2ol1g49pfehcqaj89okcfi2vf8q4.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.nexu"
+              }
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"

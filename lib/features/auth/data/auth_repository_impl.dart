@@ -14,9 +14,9 @@ class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({FirebaseAuth? firebaseAuth})
     : _firebaseAuth = firebaseAuth ?? FirebaseEnvironment.auth;
 
-  // =================================================
+  // ==================================================
   // MAP FIREBASE USER
-  // =================================================
+  // ==================================================
 
   AuthUser? _mapUser(User? user) {
     if (user == null) return null;

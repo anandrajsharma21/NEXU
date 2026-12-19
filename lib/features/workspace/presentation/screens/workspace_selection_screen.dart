@@ -15,6 +15,7 @@ import '../controllers/workspace_controller.dart';
 import '../providers/workspace_provider.dart';
 import '../widgets/workspace_tile.dart';
 import '../widgets/workspace_invitation_button.dart';
+import '../widgets/workspace_archive_button.dart';
 
 class WorkspaceSelectionScreen extends ConsumerStatefulWidget {
   final VoidCallback onCreateWorkspace;
@@ -221,6 +222,15 @@ class _WorkspaceSelectionScreenState
                             );
                           },
                         ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () =>
+                                    ref.invalidate(availableWorkspacesProvider),
+                          child: const Text('Refresh workspaces'),
+                        ),
+                        const WorkspaceArchiveButton(),
                       ],
                     ),
                   ),

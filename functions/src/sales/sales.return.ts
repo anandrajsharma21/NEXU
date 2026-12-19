@@ -2,12 +2,36 @@ import {FieldValue} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError} from "firebase-functions/v2/https";
 import {db} from "../core/firebase";
 import {validateId} from "../finance/finance.paths";
+import {financeActor, runOperation} from "../finance/finance.operations";
 import {inventoryKey} from "../inventory/inventory.validation";
 import {calculateStock} from "../inventory/inventory.balance";
 import {catalogueProduct} from "../inventory/inventory.catalogue";
 import {returnEntitlement} from "./sales.returnTotals";
 import {creditGstLine} from "../invoices/invoice.gst";
 import {creditSaleBalance} from "./sales.creditBalance";
+
+export async function resolveSaleReturn(request: CallableRequest) {
+  const uid = financeActor(request);
+  const orgId = validateId(request.data?.organizationId);
+  const id = inventoryKey([uid, validateId(request.data?.requestId)]);
+  const org = db.collection("organizations").doc(orgId);
+  const result = await runOperation(
+    uid, orgId, "resolveSaleReturn", id, id, async (tx) => {
+      const saved = await tx.get(org.collection("saleReturns").doc(id));
+      if (saved.exists) {
+        if (saved.get("organizationId") !== orgId ||
+            saved.get("createdBy") !== uid) {
+          throw new HttpsError("permission-denied", "Return unavailable.");
+        }
+        return "recorded";
+      }
+      tx.create(org.collection("closedSaleReturns").doc(id), {
+        createdBy: uid, createdAt: FieldValue.serverTimestamp(),
+      });
+      return "closed";
+    });
+  return {status: result.id};
+}
 
 export async function returnSale(request: CallableRequest) {
   if (!request.auth || request.auth.token.email_verified !== true) {
@@ -33,10 +57,12 @@ export async function returnSale(request: CallableRequest) {
   const sale = org.collection("sales").doc(saleId);
   const product = org.collection("products").doc(productId);
   const receipt = org.collection("saleReturns").doc(id);
+  const closure = org.collection("closedSaleReturns").doc(id);
   const tally = sale.collection("returnedLines").doc(productId);
   return db.runTransaction(async (tx) => {
-    const [o, m, s, p, r, t] = await tx.getAll(org,
-      org.collection("members").doc(uid), sale, product, receipt, tally);
+    const [o, m, s, p, r, t, closed] = await tx.getAll(org,
+      org.collection("members").doc(uid), sale, product, receipt, tally,
+      closure);
     const role = m.get("role");
     if (o.get("status") !== "active" || m.get("status") !== "active" ||
         m.get("userId") !== uid || m.get("organizationId") !== orgId ||
@@ -49,6 +75,9 @@ export async function returnSale(request: CallableRequest) {
         throw new HttpsError("already-exists", "Request ID already used.");
       }
       return {success: true, id};
+    }
+    if (closed.exists) {
+      throw new HttpsError("failed-precondition", "Return attempt closed.");
     }
     const credit = s.get("paymentMethod") === "credit";
     const status = s.get("financeStatus");

@@ -1,4 +1,31 @@
 {
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "anandraj-nexu",
+          "appId": "1:962349137645:android:3ffbc4f3bc8ea2128756e4",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "anandraj-nexu",
+          "configurations": {
+            "android": "1:962349137645:android:3ffbc4f3bc8ea2128756e4",
+            "web": "1:962349137645:web:e3460224b18ac5888756e4"
+          }
+        },
+        "lib/firebase_options_beta_desktop.dart": {
+          "projectId": "nexu-beta-anandraj",
+          "configurations": {
+            "web": "1:390516986602:web:2e6c90eafc2fd5d53abd93",
+            "windows": "1:390516986602:web:1eec0d562e0e43283abd93"
+          }
+        }
+      }
+    }
+  },
   "firestore": {
     "database": "(default)",
     "location": "asia-south1",
@@ -35,6 +62,10 @@
         "firebase-debug.log",
         "firebase-debug.*.log",
         "*.local"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run lint",
+        "npm --prefix \"$RESOURCE_DIR\" run build"
       ]
     }
   ]

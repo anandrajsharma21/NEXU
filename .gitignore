@@ -61,7 +61,6 @@ ui-debug.log
 /.firebase/
 
 
-
 # NEXU security and local development
 .env
 .env.*
@@ -76,6 +75,7 @@ ui-debug.log
 **/key.properties
 **/local.properties
 **/*service-account*.json
+**/*service_account*.json
 **/*serviceAccount*.json
 **/*firebase-adminsdk*.json
 **/node_modules/
@@ -83,19 +83,12 @@ ui-debug.log
 
 # Local backups and diagnostics
 /backups/
-/NEXU_DEBUG.txt
-/NEXU_ROUTING.txt
-# Local data, analysis and platform development files
-/.vscode/
-/.android/
 /firestore-export/
 /emulator-data/
-/private/
-/out/
-**/.env.local
-**/.gcloud/
-**/*service_account*.json
-**/*credentials.local.json
 **/*.sqlite
 **/*.sqlite3
 **/*.dump
+/NEXU_DEBUG.txt
+/NEXU_ROUTING.txt
+
+/android/build/

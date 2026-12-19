@@ -12,6 +12,7 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../auth/presentation/providers/auth_session_provider.dart';
 
 import '../widgets/workspace_illustration.dart';
+import '../widgets/workspace_archive_button.dart';
 import '../widgets/workspace_invitation_button.dart';
 import '../widgets/workspace_option_card.dart';
 
@@ -298,6 +299,7 @@ class _WorkspaceWelcomeScreenState
         ),
         const SizedBox(height: 12),
         const WorkspaceInvitationButton(),
+        const WorkspaceArchiveButton(),
       ],
     );
   }

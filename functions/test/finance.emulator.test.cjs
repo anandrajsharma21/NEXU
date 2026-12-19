@@ -463,6 +463,7 @@ test("GST issue, credit notes and register reconcile and protect workspace data"
   assert.deepEqual(register.documents.map((row) => row.type),
     ["Invoice", "Credit note", "Credit note"]);
   assert.equal(register.documents[1].originalNumber, first.number);
+  assert.ok(register.documents.every((row) => row.buyerName === gst.buyerName));
 });
 
 test("consumer GST export resolves legacy note origins outside the return period", async () => {

@@ -5,12 +5,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../firebase_options.dart';
+import '../../firebase_options_beta.dart';
+import '../../firebase_options_beta_desktop.dart' as beta_desktop;
+
+import 'package:flutter/services.dart' show appFlavor;
 
 abstract final class FirebaseEnvironment {
-  static const emulator = bool.fromEnvironment(
-    'NEXU_FIREBASE_EMULATOR',
-    defaultValue: true,
-  );
+  static const emulator = bool.fromEnvironment('NEXU_FIREBASE_EMULATOR');
   static const project = 'demo-nexu';
   static const _emulatorAppName = 'nexu-local';
   static const _demoOptions = FirebaseOptions(
@@ -54,13 +55,30 @@ abstract final class FirebaseEnvironment {
       throw StateError('Emulator mode requires a development build.');
     }
     if (!emulator) {
-      final options = DefaultFirebaseOptions.currentPlatform;
-      if (options.projectId.startsWith('demo-')) {
-        throw StateError(
-          'Configure your Firebase project before switching off emulator mode.',
-        );
+      final isAndroid =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+      const betaFlag = bool.fromEnvironment('NEXU_BETA');
+
+      if (isAndroid && betaFlag && appFlavor != 'beta') {
+        throw StateError('Android Beta requires the beta flavor.');
       }
-      await Firebase.initializeApp(options: options);
+
+      final isBeta = appFlavor == 'beta' || betaFlag;
+
+      final options = isBeta
+          ? (isAndroid
+                ? BetaFirebaseOptions.android
+                : beta_desktop.DefaultFirebaseOptions.currentPlatform)
+          : DefaultFirebaseOptions.currentPlatform;
+
+      final firebaseApp = await Firebase.initializeApp(options: options);
+
+      final expectedProject = isBeta ? 'nexu-beta-anandraj' : 'anandraj-nexu';
+
+      if (firebaseApp.options.projectId != expectedProject) {
+        throw StateError('Firebase environment mismatch.');
+      }
       return;
     }
 
@@ -77,18 +95,8 @@ abstract final class FirebaseEnvironment {
           ? named
           : await Firebase.initializeApp(options: _demoOptions);
     }
-    // emulatorHost has already picked the default for each platform. An
-    // explicit loopback host also supports ADB reverse on a physical device.
-    await auth.useAuthEmulator(
-      emulatorHost,
-      authPort,
-      automaticHostMapping: false,
-    );
-    firestore.useFirestoreEmulator(
-      emulatorHost,
-      firestorePort,
-      automaticHostMapping: false,
-    );
+    await auth.useAuthEmulator(emulatorHost, authPort);
+    firestore.useFirestoreEmulator(emulatorHost, firestorePort);
     if (!usesHttpCallable) {
       functions.useFunctionsEmulator(emulatorHost, functionsPort);
     }

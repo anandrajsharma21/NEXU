@@ -45,7 +45,6 @@ import '../../features/suppliers/presentation/suppliers_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/finance/presentation/finance_screen.dart';
 import '../../features/inventory/presentation/inventory_screen.dart';
-import '../../features/notifications/presentation/stock_notifications_screen.dart';
 import '../../features/sales/presentation/sales_screen.dart';
 
 // SETTINGS
@@ -396,12 +395,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           redirect: (context, state) => AppRoutes.home,
         ),
       ],
-
-      if (FeatureAvailability.showDevelopmentModules)
-        GoRoute(
-          path: AppRoutes.notifications,
-          builder: (context, state) => const StockNotificationsScreen(),
-        ),
 
       if (FeatureAvailability.showDevelopmentModules)
         GoRoute(

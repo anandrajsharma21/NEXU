@@ -59,6 +59,9 @@ class InventoryRepository {
   Future<bool> resolveCreditCollection(InventoryScope scope, String id) =>
       _resolvePosting(scope, id, 'salesResolveReceivable');
 
+  Future<bool> resolveSaleReturn(InventoryScope scope, String id) =>
+      _resolvePosting(scope, id, 'salesResolveReturn');
+
   Future<bool> resolvePurchaseSettlement(
     InventoryScope scope,
     String id, {

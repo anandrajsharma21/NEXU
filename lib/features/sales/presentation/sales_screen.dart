@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/app_permission.dart';
+import '../../../core/services/local_attempt_ids.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../finance/domain/utils/money_utils.dart';
@@ -21,6 +22,14 @@ const _saleFinanceLabels = {
   'unposted': 'Unposted',
   'notRequired': 'No posting required',
 };
+
+LocalAttemptIds _returnStore(InventoryScope scope) =>
+    LocalAttemptIds('sales-return', scope.organizationId, scope.userId);
+
+final _returnAttemptsProvider = FutureProvider.autoDispose
+    .family<List<String>, InventoryScope>(
+      (_, scope) => _returnStore(scope).read(),
+    );
 
 class SalesScreen extends ConsumerWidget {
   const SalesScreen({super.key});
@@ -184,8 +193,53 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
 
   Map<String, Object?>? pendingReturn;
 
+  bool get _canReturn =>
+      ref.read(inventoryScopeProvider) == widget.scope &&
+      ref.read(hasPermissionProvider(AppPermission.processRefund));
+
+  Future<void> _resolveReturn(String id) async {
+    if (busy || !_canReturn) return;
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: 'Check product return?',
+      message:
+          'The app will verify whether this return was recorded. '
+          'An unrecorded attempt will be closed.',
+      confirmLabel: 'Check return',
+    );
+    if (!mounted || !confirmed || busy || !_canReturn) return;
+    final provider = _returnAttemptsProvider(widget.scope);
+    setState(() => busy = true);
+    try {
+      final recorded = await ref
+          .read(inventoryRepositoryProvider)
+          .resolveSaleReturn(widget.scope, id);
+      await _returnStore(widget.scope).forget(id);
+      if (!mounted) return;
+      if (pendingReturn?['requestId'] == id) pendingReturn = null;
+      AppSnackbar.info(
+        context,
+        recorded
+            ? 'Return was recorded. See Returns and refunds.'
+            : 'Unrecorded return attempt closed.',
+      );
+    } catch (_) {
+      if (mounted) AppSnackbar.error(context, 'Could not check the return.');
+    } finally {
+      if (mounted) {
+        ref.invalidate(provider);
+        setState(() => busy = false);
+      }
+    }
+  }
+
   Future<void> returnProduct(Map<String, dynamic> sale) async {
-    if (busy || pendingReturn != null) return;
+    final provider = _returnAttemptsProvider(widget.scope);
+    if (busy ||
+        pendingReturn != null ||
+        ref.read(provider).asData?.value.isEmpty != true) {
+      return;
+    }
     final raw = sale['lines'];
     final lines = raw is List ? raw.whereType<Map>().toList() : [sale];
     String? productId;
@@ -246,8 +300,8 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
         units == null ||
         units <= 0 ||
         reason.isEmpty ||
-        ref.read(inventoryScopeProvider) != widget.scope ||
-        !ref.read(hasPermissionProvider(AppPermission.processRefund))) {
+        !_canReturn ||
+        ref.read(provider).asData?.value.isEmpty != true) {
       return;
     }
     pendingReturn = {
@@ -261,21 +315,27 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
   }
 
   Future<void> submitReturn() async {
-    if (busy ||
-        pendingReturn == null ||
-        ref.read(inventoryScopeProvider) != widget.scope ||
-        !ref.read(hasPermissionProvider(AppPermission.processRefund))) {
+    if (busy || pendingReturn == null || !_canReturn) {
       return;
     }
+    final requestId = pendingReturn!['requestId'] as String;
+    final store = _returnStore(widget.scope);
+    final provider = _returnAttemptsProvider(widget.scope);
     setState(() => busy = true);
     try {
+      await store.remember(requestId);
+      if (!mounted || !_canReturn) return;
+      ref.invalidate(provider);
       await ref
           .read(inventoryRepositoryProvider)
           .mutate(widget.scope, 'salesReturn', pendingReturn!);
+      await store.forget(requestId);
       if (mounted) {
         setState(() => pendingReturn = null);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Return recorded. Refund pending.')),
+          const SnackBar(
+            content: Text('Return recorded. See Returns and refunds.'),
+          ),
         );
       }
     } catch (_) {
@@ -288,6 +348,7 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
       }
     } finally {
       if (mounted) {
+        ref.invalidate(provider);
         setState(() => busy = false);
       }
     }
@@ -296,6 +357,11 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
   @override
   Widget build(BuildContext context) {
     final key = (scope: widget.scope, collection: 'sales');
+    final canReturn = ref.watch(
+      hasPermissionProvider(AppPermission.processRefund),
+    );
+    final attempts = _returnAttemptsProvider(widget.scope);
+    final returnState = canReturn ? ref.watch(attempts) : null;
     final canCancel = ref.watch(
       hasPermissionProvider(AppPermission.cancelSale),
     );
@@ -304,30 +370,65 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
       hasPermissionProvider(AppPermission.cancelInvoice),
     );
     final state = ref.watch(inventoryItemsProvider(key));
-    return state.when(
-      loading: () => const SliverToBoxAdapter(child: LinearProgressIndicator()),
-      error: (_, _) => SliverToBoxAdapter(
-        child: AppErrorState(
-          title: 'Sales unavailable',
-          onRetry: () => ref.invalidate(inventoryItemsProvider(key)),
-        ),
-      ),
-      data: (items) => items.isEmpty
-          ? const SliverToBoxAdapter(
-              child: AppCard(
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.shopping_bag_outlined),
-                  title: Text('No sales yet'),
-                  subtitle: Text('Recorded sales will appear here.'),
-                ),
+    return SliverMainAxisGroup(
+      slivers: [
+        if (returnState != null)
+          SliverToBoxAdapter(
+            child: returnState.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, _) => TextButton(
+                onPressed: () => ref.invalidate(attempts),
+                child: const Text('Retry loading pending returns'),
               ),
-            )
-          : _buildHistory(
-              items.where(matchesSale).toList(),
-              canCancel,
-              canCreateInvoice,
+              data: (ids) => ids.isEmpty
+                  ? const SizedBox.shrink()
+                  : AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Unconfirmed returns'),
+                          for (final (index, id) in ids.indexed)
+                            TextButton(
+                              onPressed: busy ? null : () => _resolveReturn(id),
+                              child: Text(
+                                ids.length == 1
+                                    ? 'Check pending return'
+                                    : 'Check pending return ${index + 1}',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
             ),
+          ),
+        state.when(
+          loading: () =>
+              const SliverToBoxAdapter(child: LinearProgressIndicator()),
+          error: (_, _) => SliverToBoxAdapter(
+            child: AppErrorState(
+              title: 'Sales unavailable',
+              onRetry: () => ref.invalidate(inventoryItemsProvider(key)),
+            ),
+          ),
+          data: (items) => items.isEmpty
+              ? const SliverToBoxAdapter(
+                  child: AppCard(
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.shopping_bag_outlined),
+                      title: Text('No sales yet'),
+                      subtitle: Text('Recorded sales will appear here.'),
+                    ),
+                  ),
+                )
+              : _buildHistory(
+                  items.where(matchesSale).toList(),
+                  canCancel,
+                  canCreateInvoice,
+                  returnState?.asData?.value.isEmpty == true,
+                ),
+        ),
+      ],
     );
   }
 
@@ -335,6 +436,7 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
     List<Map<String, dynamic>> sales,
     bool canCancel,
     bool canCreateInvoice,
+    bool canStartReturn,
   ) => SliverList.list(
     children: [
       const AppSectionHeader(
@@ -445,7 +547,7 @@ class _SalesHistoryState extends ConsumerState<_SalesHistory> {
                           sale['financeStatus'] == 'partiallyPosted')) &&
                   (sale['invoiceId'] == null || sale['invoiceNumber'] != null))
                 TextButton(
-                  onPressed: busy || pendingReturn != null
+                  onPressed: busy || pendingReturn != null || !canStartReturn
                       ? null
                       : () => returnProduct(sale),
                   child: const Text('Return product'),

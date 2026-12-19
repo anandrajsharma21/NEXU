@@ -10,7 +10,7 @@ const {getApp, deleteApp} = require("firebase-admin/app");
 const {Timestamp} = require("firebase-admin/firestore");
 const {db} = require("../lib/core/firebase");
 const {listInvoices} = require("../lib/invoices/invoice.list");
-const {returnSale} = require("../lib/sales/sales.return");
+const {resolveSaleReturn, returnSale} = require("../lib/sales/sales.return");
 const {collectReceivable} = require("../lib/sales/sales.receivable");
 const {confirmRefund} = require("../lib/sales/sales.refund");
 const {postSalesFinance} = require("../lib/sales/sales.finance");
@@ -99,6 +99,8 @@ test("credit returns reduce the balance and refund only the amount collected",
     });
     const first = await returnSale(ret("first"));
     assert.deepEqual(await returnSale(ret("first")), first);
+    assert.deepEqual(await resolveSaleReturn(request({requestId: "first"})),
+      {status: "recorded"});
     const firstReceipt = org.collection("saleReturns").doc(first.id);
     assert.equal((await firstReceipt.get()).get("refundStatus"), "notRequired");
     await assert.rejects(confirmRefund(request({
@@ -122,10 +124,25 @@ test("credit returns reduce the balance and refund only the amount collected",
     const posting = request({kind: "refund", sourceId: second.id, accountId: "cash"});
     assert.deepEqual(await postSalesFinance(posting), await postSalesFinance(posting));
     assert.equal((await account.get()).get("currentBalanceMinor"), 100);
-    await returnSale(ret("third"));
+    const [postingResult, recovery] = await Promise.allSettled([
+      returnSale(ret("third")),
+      resolveSaleReturn(request({requestId: "third"})),
+    ]);
+    assert.equal(recovery.status, "fulfilled");
+    assert.equal(recovery.value.status,
+      postingResult.status === "fulfilled" ? "recorded" : "closed");
+    if (postingResult.status === "rejected") {
+      assert.equal(postingResult.reason.code, "failed-precondition");
+      await assert.rejects(returnSale(ret("third")), {code: "failed-precondition"});
+      await returnSale(ret("replacement"));
+    }
+    assert.deepEqual(await resolveSaleReturn(request({requestId: "third"})),
+      recovery.value);
     await assert.rejects(returnSale(ret("excess")), {code: "invalid-argument"});
     assert.equal((await sale.get()).get("receivableRefundMinor"), 140);
     assert.equal((await invoice.get()).get("creditedMinor"), 300);
+    assert.equal((await org.collection("products").doc(productId).get())
+      .get("stockQuantity"), 4);
     assert.deepEqual(await outstandingBalances(request({})), original);
   });
 

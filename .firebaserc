@@ -1,1 +1,8 @@
-{"projects":{"default":"demo-nexu"}}
+{
+  "projects": {
+    "default": "anandraj-nexu",
+    "beta": "nexu-beta-anandraj"
+  },
+  "targets": {},
+  "etags": {}
+}

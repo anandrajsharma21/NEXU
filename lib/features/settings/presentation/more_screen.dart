@@ -11,11 +11,11 @@ import '../../../core/localization/language_picker.dart';
 import '../../../core/theme/app_theme_context.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/security/app_permission.dart';
-import '../../inventory/presentation/inventory_provider.dart';
 import '../../workspace/presentation/providers/workspace_provider.dart';
+import '../../workspace/presentation/widgets/workspace_export_card.dart';
+import '../../workspace/presentation/widgets/workspace_archive_button.dart';
 
 import '../../workspace/presentation/widgets/workspace_invitation_button.dart';
-import '../../workspace/presentation/widgets/workspace_export_card.dart';
 import 'widgets/account_profile_card.dart';
 import 'widgets/logout_button.dart';
 import 'widgets/subscription_card.dart';
@@ -27,24 +27,7 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(strings.text(AppText.more)),
-        actions: [
-          if (FeatureAvailability.showDevelopmentModules)
-            Consumer(
-              builder: (context, ref, _) {
-                if (ref.watch(inventoryScopeProvider) == null) {
-                  return const SizedBox.shrink();
-                }
-                return IconButton(
-                  tooltip: 'Stock alerts',
-                  icon: const Icon(Icons.notifications_none),
-                  onPressed: () => context.push(AppRoutes.notifications),
-                );
-              },
-            ),
-        ],
-      ),
+      appBar: AppBar(title: Text(strings.text(AppText.more))),
 
       body: SafeArea(
         child: SingleChildScrollView(
@@ -172,7 +155,6 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
 
-                  const WorkspaceExportCard(),
                   const SizedBox(height: 24),
 
                   Consumer(
@@ -194,6 +176,9 @@ class MoreScreen extends StatelessWidget {
                         : const SizedBox.shrink(),
                   ),
 
+                  const WorkspaceExportCard(),
+                  const WorkspaceArchiveButton(archive: true),
+                  const WorkspaceArchiveButton(),
                   const WorkspaceInvitationButton(create: true),
                   const WorkspaceInvitationButton(),
                   const SizedBox(height: 24),
